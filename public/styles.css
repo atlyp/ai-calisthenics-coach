@@ -1,0 +1,117 @@
+:root {
+  --bg: #0b0d10;
+  --panel: #161a20;
+  --text: #f2f4f7;
+  --muted: #9aa4b2;
+  --accent: #3ee6a8;
+  --bad: #ff5d5d;
+  --warn: #ffc24d;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.stage video,
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Front camera feels natural mirrored; overlay is mirrored with it so they line up. */
+.stage.mirrored video,
+.stage.mirrored canvas { transform: scaleX(-1); }
+
+.hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  padding: max(12px, env(safe-area-inset-top)) 14px 14px;
+}
+
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.status {
+  background: rgba(0, 0, 0, 0.55);
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  max-width: 75%;
+}
+
+.fps {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.fps:empty { display: none; }
+
+.controls {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+  background: var(--panel);
+  flex-wrap: wrap;
+}
+
+button,
+.button {
+  flex: 1;
+  min-width: 110px;
+  appearance: none;
+  border: 1px solid #2a313b;
+  background: #1f252d;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  padding: 12px 10px;
+  border-radius: 10px;
+  text-align: center;
+  cursor: pointer;
+}
+
+button:disabled { opacity: 0.45; cursor: default; }
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #062016;
+  font-weight: 600;
+}
+
+.file input { display: none; }
