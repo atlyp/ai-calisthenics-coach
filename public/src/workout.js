@@ -57,7 +57,7 @@ export class Workout {
     switch (ev.type) {
       case 'set-start': {
         this.fatigue.reset();
-        Object.assign(st, { inSet: true, reps: 0, noReps: 0, speeds: [], loss: 0, level: 'fresh', rest: null });
+        Object.assign(st, { inSet: true, reps: 0, noReps: 0, speeds: [], loss: 0, level: 'fresh', rest: null, faults: [] });
         const target = st.suggestion && !st.suggestion.done ? st.suggestion.targetReps : 0;
         return target ? { say: `Go. Target ${target}.`, show: `Set started · target ${target}`, tone: 'info' } : base;
       }
@@ -74,6 +74,7 @@ export class Workout {
       }
       case 'no-rep': {
         st.noReps++;
+        st.faults = [...new Set([...(st.faults ?? []), ...ev.faults])];
         const f = this.fatigue.addFailure(ev.faults);
         st.level = this.fatigue.level;
         if (f.changed && f.level === 'stop') return { ...base, say: join(base.say, '. End the set.') };
@@ -103,6 +104,7 @@ export class Workout {
       speeds: this.fatigue.speeds.map((s) => Math.round(s * 1000) / 1000),
       maxLoss: Math.round(this.fatigue.maxLoss * 100) / 100,
       endedBy: this.fatigue.endedBy,
+      faults: st.faults ?? [],
       at: this.clock(),
     };
     this.store.addSet(this.date, set, this.exercise);

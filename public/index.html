@@ -23,7 +23,10 @@
         <div class="hud">
           <div class="hud-top">
             <span id="status" class="status">Tap Start, then prop your phone up so your whole body is in view.</span>
-            <span id="fps" class="fps"></span>
+            <div class="hud-right">
+              <span id="fps" class="fps"></span>
+              <div id="live-body" class="live-body" hidden></div>
+            </div>
           </div>
           <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
           <div id="rest" class="rest" hidden>
@@ -43,9 +46,10 @@
         <button id="flip" disabled>Flip camera</button>
         <button id="voice">Voice: on</button>
         <button id="plan-btn">Plan</button>
+        <button id="muscles-btn">Muscles</button>
         <button id="replay-btn" disabled>Replay</button>
         <button id="ghost-btn">Ghost: on</button>
-        <label class="button file">Analyze a video<input id="file" type="file" accept="video/*" /></label>
+        <label class="button file wide">Analyze a video<input id="file" type="file" accept="video/*" /></label>
       </nav>
     </main>
 
@@ -55,6 +59,14 @@
         <button class="close" data-close aria-label="Close">✕</button>
       </header>
       <div id="plan-body"></div>
+    </dialog>
+
+    <dialog id="muscles" class="sheet">
+      <header>
+        <h2>Muscle heat map</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="muscles-body"></div>
     </dialog>
 
     <dialog id="replay" class="sheet">

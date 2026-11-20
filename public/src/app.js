@@ -7,6 +7,8 @@ import { Store } from './storage.js';
 import { Workout, formatRest } from './workout.js';
 import { renderPlan } from './views/plan.js';
 import { createSimDetector } from './sim.js';
+import { MusclesSheet } from './views/muscles.js';
+import { liveHeat } from './muscles.js';
 import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -54,6 +56,8 @@ const state = {
   ghostOn: localStorage.getItem('ghost') !== 'off',
   ghostRun: null, // {clip, start, rep} while racing the ghost
   replay: null,
+  liveBody: null, // mini 3D body in the HUD (loaded on first set)
+  livePhase: null,
   feedbackTimer: 0,
 };
 
@@ -223,8 +227,33 @@ function renderRest() {
 
 // ---- Events from the rep counter ------------------------------------------------
 
+// ---- Live muscle heat ------------------------------------------------------------
+
+const liveBodyEl = $('live-body');
+
+async function ensureLiveBody() {
+  if (state.liveBody || state.liveBodyLoading) return;
+  state.liveBodyLoading = true;
+  liveBodyEl.hidden = false;
+  try {
+    const { mountBodyView } = await import('./views/body.js');
+    state.liveBody = await mountBodyView(liveBodyEl, { interactive: false, autoRotate: true, maxFps: 15 });
+    updateLiveHeat();
+  } catch (err) {
+    console.warn('Live muscle view unavailable', err);
+    liveBodyEl.hidden = true;
+  }
+}
+
+function updateLiveHeat() {
+  const ws = state.workout.state;
+  const pulling = state.counter.phase === 'up' || state.counter.phase === 'top' ? 1 : 0;
+  state.liveBody?.setHeat(liveHeat({ reps: ws.reps, loss: ws.loss, pulling }));
+}
+
 function handleEvent(ev, now) {
   speak(state.workout.handle(ev));
+  if (ev.type === 'set-start') ensureLiveBody();
   switch (ev.type) {
     case 'set-start':
       showReps(0);
@@ -303,6 +332,10 @@ function processFrame(now) {
   }
   onClip(state.recorder.push(now, landmarks, state.detector.world ?? null, state.counter.phase, state.counter.rep));
   drawGhost(now, landmarks);
+  if (state.counter.phase !== state.livePhase) {
+    state.livePhase = state.counter.phase;
+    updateLiveHeat();
+  }
   if (features.visible && features.onBar && state.counter.phase !== 'off') {
     drawGuide(ctx, features.barY, {
       color: features.chinAboveBar ? 'rgba(62,230,168,0.9)' : 'rgba(255,255,255,0.55)',
@@ -409,6 +442,16 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
   });
 }
+
+// ---- Muscles sheet -------------------------------------------------------------
+
+const musclesDialog = $('muscles');
+const musclesSheet = new MusclesSheet($('muscles-body'), store);
+$('muscles-btn').addEventListener('click', () => {
+  musclesDialog.showModal();
+  musclesSheet.open().then(() => (window.__coach.musclesReady = true), fail);
+});
+musclesDialog.addEventListener('close', () => musclesSheet.close());
 
 // ---- 3D replay ------------------------------------------------------------------
 
