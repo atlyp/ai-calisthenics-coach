@@ -6,6 +6,7 @@ import { VoiceCoach, FAULT_INFO } from './coach.js';
 import { Store } from './storage.js';
 import { Workout, formatRest } from './workout.js';
 import { renderPlan } from './views/plan.js';
+import { createSimDetector } from './sim.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -27,7 +28,10 @@ const restEl = $('rest');
 const restTimeEl = $('rest-time');
 const restNextEl = $('rest-next');
 const planDialog = $('plan');
-const debug = new URLSearchParams(location.search).has('debug');
+const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
+// ?sim replaces the camera with a scripted virtual athlete (demos and tests).
+const simMode = params.has('sim');
 
 const store = new Store();
 
@@ -78,7 +82,7 @@ function fail(err) {
 async function ensureDetector() {
   if (!state.detector) {
     setStatus('Loading pose model…');
-    state.detector = await createPoseDetector();
+    state.detector = simMode ? createSimDetector() : await createPoseDetector();
     window.__coach.delegate = state.detector.delegate;
   }
   return state.detector;
@@ -121,6 +125,11 @@ async function startCamera() {
   await video.play();
 }
 
+async function startSim() {
+  stopSource();
+  stage.classList.remove('mirrored');
+}
+
 async function startFile(file) {
   stopSource();
   state.objectUrl = URL.createObjectURL(file);
@@ -133,6 +142,10 @@ async function startFile(file) {
 // ---- HUD ----------------------------------------------------------------------
 
 function resizeCanvas() {
+  if (simMode) {
+    if (canvas.width !== 720) Object.assign(canvas, { width: 720, height: 960 });
+    return;
+  }
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -263,8 +276,10 @@ function processFrame(now) {
 function loop() {
   if (!state.running) return;
   requestAnimationFrame(loop);
-  if (video.readyState < 2 || video.currentTime === state.lastVideoTime) return;
-  state.lastVideoTime = video.currentTime;
+  if (!simMode) {
+    if (video.readyState < 2 || video.currentTime === state.lastVideoTime) return;
+    state.lastVideoTime = video.currentTime;
+  }
   try {
     processFrame(performance.now());
   } catch (err) {
@@ -308,7 +323,7 @@ function stop() {
 
 startBtn.addEventListener('click', () => {
   state.voice.unlock(); // speech must be unlocked inside a tap on iOS
-  state.running ? stop() : run(startCamera);
+  state.running ? stop() : run(simMode ? startSim : startCamera);
 });
 
 flipBtn.addEventListener('click', () => {

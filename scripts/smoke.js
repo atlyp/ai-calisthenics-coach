@@ -4,7 +4,9 @@
 // (Node 22+ has a global WebSocket), so no extra dependencies are needed.
 //
 //   npm run smoke            (set CHROME_PATH to override the browser,
-//                             SMOKE_SCREENSHOT=out.png to save a phone screenshot)
+//                             SMOKE_SCREENSHOT=out.png to save a phone screenshot,
+//                             SMOKE_QUERY='?sim' to load with a query string,
+//                             SMOKE_WAIT='js expr' to wait until it's truthy)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -66,7 +68,7 @@ const browser = spawn(
     '--autoplay-policy=no-user-gesture-required',
     '--no-first-run',
     '--no-default-browser-check',
-    `http://localhost:${APP_PORT}/`,
+    `http://localhost:${APP_PORT}/${process.env.SMOKE_QUERY ?? ''}`,
   ],
   { stdio: 'ignore' },
 );
@@ -125,10 +127,13 @@ let snapshot;
 const end = Date.now() + TIMEOUT_MS;
 while (Date.now() < end) {
   snapshot = await evaluate('JSON.stringify({status: __coach.status, frames: __coach.frames, error: __coach.error, delegate: __coach.delegate})').then(JSON.parse);
-  if (snapshot.error || snapshot.frames >= 30) break;
+  if (snapshot.error) break;
+  if (snapshot.frames >= 30 && (!process.env.SMOKE_WAIT || (await evaluate(process.env.SMOKE_WAIT)))) break;
   await sleep(500);
 }
 
+const waitOk = !process.env.SMOKE_WAIT || !!(await evaluate(process.env.SMOKE_WAIT));
+if (!waitOk) console.log('SMOKE_WAIT condition never became true');
 const extra = process.env.SMOKE_EVAL ? await evaluate(process.env.SMOKE_EVAL) : undefined;
 // SMOKE_SCREENSHOT=path.png saves what the phone screen looks like.
 if (process.env.SMOKE_SCREENSHOT) {
@@ -149,6 +154,6 @@ try {
 console.log('Result:', snapshot);
 if (extra !== undefined) console.log('Extra:', extra);
 if (consoleErrors.length) console.log('Console errors:', consoleErrors);
-const ok = snapshot && !snapshot.error && snapshot.frames >= 30 && consoleErrors.length === 0;
+const ok = snapshot && !snapshot.error && snapshot.frames >= 30 && waitOk && consoleErrors.length === 0;
 console.log(ok ? 'SMOKE TEST PASSED' : 'SMOKE TEST FAILED');
 process.exit(ok ? 0 : 1);
