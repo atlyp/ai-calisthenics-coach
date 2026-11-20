@@ -41,7 +41,7 @@ Open it, tap **Start camera**, and allow camera access. You can also tap **Analy
 
 Browsers only allow camera access over HTTPS. You have two options:
 
-- **Deploy it** (recommended): `public/` is a static site. Push it to GitHub Pages, Netlify, or Cloudflare Pages and open the link on your phone.
+- **Deploy it** (recommended): `public/` is a static site. `vercel.json` is set up, so `vercel deploy --prod` publishes it. GitHub Pages, Netlify, and Cloudflare Pages work too.
 - **Local network**: create a self-signed cert, and the dev server switches to HTTPS on all interfaces and prints your LAN address:
   ```bash
   mkdir certs && openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
