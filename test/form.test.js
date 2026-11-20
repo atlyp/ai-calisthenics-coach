@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PullUpCounter } from '../public/src/pullup.js';
 import { pullUpFeatures } from '../public/src/features.js';
-import { hangingPose } from './pose-fixtures.js';
+import { hangingPose } from '../public/src/sim.js';
 import { ramp, run, offBar, types } from './helpers.js';
 
 /**

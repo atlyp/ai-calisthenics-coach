@@ -176,3 +176,115 @@ button.primary {
 }
 
 .file input { display: none; }
+
+/* ---- Step 4: speed, rest, plan ---------------------------------------- */
+
+:root { --warn: #ffc24d; }
+
+.feedback.warn { color: var(--warn); border: 1px solid var(--warn); }
+
+.speed {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 64px;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 10px;
+  margin-right: auto;
+}
+
+.speed:empty { display: none; }
+
+.speed i {
+  display: block;
+  width: 8px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+  transition: height 0.2s;
+}
+
+.speed i.slowing { background: var(--warn); }
+.speed i.stop { background: var(--bad); }
+
+.rest {
+  align-self: center;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 20px;
+  padding: 14px 28px;
+}
+
+.rest[hidden] { display: none; }
+
+.rest span {
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rest small { color: var(--muted); font-size: 14px; }
+
+.sheet {
+  width: min(560px, 100vw);
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto auto 0;
+  padding: 0 0 max(16px, env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.sheet::backdrop { background: rgba(0, 0, 0, 0.6); }
+
+.sheet header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 8px;
+  background: var(--panel);
+  z-index: 1;
+}
+
+.sheet h2 { margin: 0; font-size: 18px; }
+.sheet h3 { margin: 18px 0 6px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+.sheet .close {
+  flex: none;
+  min-width: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.sheet > div { padding: 0 16px 8px; }
+
+.card {
+  background: #1f252d;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 8px 0;
+}
+
+.card strong { font-size: 17px; }
+.card p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+
+.pill-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+.pill {
+  background: #2a313b;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.muted { color: var(--muted); }

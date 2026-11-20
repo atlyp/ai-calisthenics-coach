@@ -31,6 +31,19 @@ export const PULLUP_DEFAULTS = Object.freeze({
 
 export const FAULTS = Object.freeze(['chin', 'partial', 'no-lockout', 'kipping']);
 
+/**
+ * How fast the pull was. With body measurements: shoulder rise in upper-arm
+ * lengths per second (camera-distance independent). Otherwise: 1 / duration.
+ * Only ever compared within a set, so the unit doesn't matter.
+ */
+export function repSpeed(rep) {
+  const rise = rep.startShoulderY - rep.minShoulderY;
+  if (Number.isFinite(rise) && rise > 0 && rep.upperArm > 0) {
+    return rise / rep.upperArm / (rep.concentricMs / 1000);
+  }
+  return 1000 / rep.concentricMs;
+}
+
 export class PullUpCounter {
   constructor(options = {}) {
     this.opts = { ...PULLUP_DEFAULTS, ...options };
@@ -86,7 +99,7 @@ export class PullUpCounter {
       case 'hang':
         if (f.legLength) this.legBaseline.next(f.legLength);
         if (a < o.bottomAngle - o.startDrop) {
-          this.beginRep(t, true);
+          this.beginRep(t, true, f);
           this.phase = 'up';
           this.track(f, a);
         }
@@ -98,12 +111,12 @@ export class PullUpCounter {
         // If we can't see the face, fall back to elbow angle alone.
         const reachedTop = rep.chinSeen ? rep.chinCleared : a <= o.topAngle;
         if (reachedTop) {
-          this.judge(events, []);
+          this.judge(events, [], t);
           this.phase = 'top';
         } else if (a >= rep.minAngle + o.reverseDeg) {
           // Coming back down without getting over the bar.
-          if (rep.minAngle <= o.topAngle) this.judge(events, ['chin']);
-          else if (rep.minAngle <= o.bottomAngle - o.partialMinDrop) this.judge(events, ['partial']);
+          if (rep.minAngle <= o.topAngle) this.judge(events, ['chin'], t);
+          else if (rep.minAngle <= o.bottomAngle - o.partialMinDrop) this.judge(events, ['partial'], t);
           // else: tiny movement (adjusting grip) — ignore silently.
           this.phase = 'down';
           this.downMax = a;
@@ -125,7 +138,7 @@ export class PullUpCounter {
           this.phase = 'hang';
         } else if (a <= this.downMax - o.reverseDeg) {
           // Started pulling again without straightening the arms.
-          this.beginRep(t, false);
+          this.beginRep(t, false, f);
           this.phase = 'up';
           this.track(f, a);
         }
@@ -134,9 +147,12 @@ export class PullUpCounter {
     return events;
   }
 
-  beginRep(t, fromLockout) {
+  beginRep(t, fromLockout, f) {
     this.rep = {
       startedAt: t,
+      startShoulderY: f.shoulderY,
+      minShoulderY: f.shoulderY,
+      upperArm: f.upperArm,
       fromLockout,
       minAngle: Infinity,
       chinSeen: false,
@@ -150,6 +166,7 @@ export class PullUpCounter {
   track(f, a) {
     const rep = this.rep;
     rep.minAngle = Math.min(rep.minAngle, a);
+    if (Number.isFinite(f.shoulderY)) rep.minShoulderY = Math.min(rep.minShoulderY ?? f.shoulderY, f.shoulderY);
     if (f.chinAboveBar !== null && f.chinAboveBar !== undefined) {
       rep.chinSeen = true;
       if (f.chinAboveBar) rep.chinCleared = true;
@@ -159,11 +176,14 @@ export class PullUpCounter {
     if (Number.isFinite(f.hipAngle)) rep.minHipAngle = Math.min(rep.minHipAngle, f.hipAngle);
   }
 
-  judge(events, faults) {
+  judge(events, faults, t) {
     const o = this.opts;
     const rep = this.rep;
     if (rep.judged) return;
     rep.judged = true;
+    rep.topAt = t;
+    rep.concentricMs = Math.max(1, t - rep.startedAt);
+    rep.speed = repSpeed(rep);
     const all = [...faults];
     if (!rep.fromLockout) all.push('no-lockout');
     if (rep.maxTuck >= o.kipTuck || rep.minHipAngle < o.kipHipAngle) all.push('kipping');

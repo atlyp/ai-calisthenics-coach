@@ -2,7 +2,10 @@ import { createPoseDetector } from './pose.js';
 import { drawPose, drawGuide } from './draw.js';
 import { pullUpFeatures } from './features.js';
 import { PullUpCounter } from './pullup.js';
-import { VoiceCoach, coachLine, FAULT_INFO } from './coach.js';
+import { VoiceCoach, FAULT_INFO } from './coach.js';
+import { Store } from './storage.js';
+import { Workout, formatRest } from './workout.js';
+import { renderPlan } from './views/plan.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -13,13 +16,20 @@ const statusEl = $('status');
 const fpsEl = $('fps');
 const startBtn = $('start');
 const flipBtn = $('flip');
+const voiceBtn = $('voice');
 const fileInput = $('file');
 const repsBox = document.querySelector('.reps');
 const repCountEl = $('rep-count');
 const setsEl = $('sets');
 const feedbackEl = $('feedback');
-const voiceBtn = $('voice');
+const speedEl = $('speed');
+const restEl = $('rest');
+const restTimeEl = $('rest-time');
+const restNextEl = $('rest-next');
+const planDialog = $('plan');
 const debug = new URLSearchParams(location.search).has('debug');
+
+const store = new Store();
 
 const state = {
   detector: null,
@@ -31,7 +41,7 @@ const state = {
   frames: 0,
   fpsWindow: [],
   counter: new PullUpCounter(),
-  sets: [],
+  workout: new Workout({ store }),
   voice: new VoiceCoach(),
   highlight: { joints: [], until: 0 },
   feedbackTimer: 0,
@@ -45,9 +55,13 @@ window.__coach = {
   get phase() { return state.counter.phase; },
   get noReps() { return state.counter.noReps; },
   get feedback() { return feedbackEl.textContent; },
+  state,
+  store,
   error: null,
   delegate: null,
 };
+
+// ---- Status & errors ----------------------------------------------------------
 
 function setStatus(text) {
   if (statusEl.textContent !== text) statusEl.textContent = text;
@@ -58,6 +72,8 @@ function fail(err) {
   window.__coach.error = String(err?.message ?? err);
   setStatus(err?.userMessage ?? `Something went wrong: ${err?.message ?? err}`);
 }
+
+// ---- Video sources ------------------------------------------------------------
 
 async function ensureDetector() {
   if (!state.detector) {
@@ -114,6 +130,8 @@ async function startFile(file) {
   await video.play();
 }
 
+// ---- HUD ----------------------------------------------------------------------
+
 function resizeCanvas() {
   if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
     canvas.width = video.videoWidth;
@@ -142,30 +160,66 @@ function showFeedback(text, tone) {
   feedbackEl.textContent = text;
   feedbackEl.className = `feedback show ${tone}`;
   clearTimeout(state.feedbackTimer);
-  state.feedbackTimer = setTimeout(() => feedbackEl.classList.remove('show'), 2500);
+  state.feedbackTimer = setTimeout(() => feedbackEl.classList.remove('show'), 2800);
 }
 
-function handleEvent(ev, now) {
-  const line = coachLine(ev);
-  if (line) {
-    state.voice.say(line.say);
-    if (line.show) showFeedback(line.show, line.tone);
+function speak(line) {
+  if (!line) return;
+  state.voice.say(line.say);
+  if (line.show) showFeedback(line.show, line.tone);
+}
+
+function renderSpeed() {
+  const { speeds, level } = state.workout.state;
+  speedEl.replaceChildren(
+    ...speeds.map((s, i) => {
+      const bar = document.createElement('i');
+      bar.style.height = `${Math.max(8, Math.round(s * 100))}%`;
+      const loss = 1 - s;
+      if (loss >= 0.35 || (i === speeds.length - 1 && level === 'stop')) bar.className = 'stop';
+      else if (loss >= 0.2) bar.className = 'slowing';
+      return bar;
+    }),
+  );
+}
+
+function renderSets() {
+  const sets = state.workout.todaySets();
+  setsEl.textContent = sets.length
+    ? `Today: ${sets.map((s) => (s.noReps ? `${s.reps}(+${s.noReps}✗)` : s.reps)).join(' · ')}`
+    : '';
+}
+
+function renderRest() {
+  const left = state.workout.restLeft();
+  const resting = left !== null && left > 0 && !state.workout.state.inSet;
+  restEl.hidden = !resting;
+  if (resting) {
+    restTimeEl.textContent = formatRest(left);
+    restNextEl.textContent = `Next: ${state.workout.state.rest.targetReps} reps`;
   }
+  speak(state.workout.tick());
+}
+
+// ---- Events from the rep counter ------------------------------------------------
+
+function handleEvent(ev, now) {
+  speak(state.workout.handle(ev));
   switch (ev.type) {
     case 'set-start':
       showReps(0);
+      renderSpeed();
       break;
     case 'rep':
       showReps(ev.reps);
+      renderSpeed();
       break;
     case 'no-rep':
       state.highlight = { joints: ev.faults.flatMap((f) => FAULT_INFO[f]?.joints ?? []), until: now + 1500 };
+      renderSpeed();
       break;
     case 'set-end':
-      if (ev.reps > 0 || ev.noReps > 0) {
-        state.sets.push(ev.noReps ? `${ev.reps} (+${ev.noReps} no-rep)` : String(ev.reps));
-        setsEl.textContent = `Sets: ${state.sets.join(' · ')}`;
-      }
+      renderSets();
       break;
   }
 }
@@ -175,7 +229,10 @@ const PHASE_HINTS = {
   hang: 'Ready. Pull!',
   up: 'Pull!',
   top: 'Now lower all the way down.',
+  down: 'All the way down…',
 };
+
+// ---- Main loop ------------------------------------------------------------------
 
 function processFrame(now) {
   resizeCanvas();
@@ -216,6 +273,9 @@ function loop() {
   }
 }
 
+// The rest timer keeps running even when the camera is off.
+setInterval(renderRest, 250);
+
 async function run(startSource) {
   startBtn.disabled = true;
   try {
@@ -244,9 +304,16 @@ function stop() {
   setStatus('Stopped.');
 }
 
+// ---- Controls -------------------------------------------------------------------
+
 startBtn.addEventListener('click', () => {
   state.voice.unlock(); // speech must be unlocked inside a tap on iOS
   state.running ? stop() : run(startCamera);
+});
+
+flipBtn.addEventListener('click', () => {
+  state.facing = state.facing === 'user' ? 'environment' : 'user';
+  startCamera().catch(fail);
 });
 
 function renderVoiceButton() {
@@ -261,14 +328,22 @@ voiceBtn.addEventListener('click', () => {
   renderVoiceButton();
 });
 
-flipBtn.addEventListener('click', () => {
-  state.facing = state.facing === 'user' ? 'environment' : 'user';
-  startCamera().catch(fail);
-});
-
 fileInput.addEventListener('change', () => {
   state.voice.unlock();
   const file = fileInput.files?.[0];
   if (file) run(() => startFile(file));
   fileInput.value = '';
 });
+
+$('plan-btn').addEventListener('click', () => {
+  renderPlan($('plan-body'), state.workout);
+  planDialog.showModal();
+});
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
+  });
+}
+
+renderSets();

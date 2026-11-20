@@ -1,7 +1,7 @@
-// Builds a synthetic, front-facing MediaPipe landmark array for someone hanging
-// from a bar, with a chosen elbow angle. Good enough geometry to exercise the
-// feature extraction end to end without a camera.
-import { LM } from '../public/src/landmarks.js';
+// Simulated athlete: synthetic, front-facing MediaPipe landmarks for someone
+// doing pull-ups. Used by the unit tests and by the app's `?sim` mode, which
+// runs the whole pipeline in the browser without a camera (demos, smoke tests).
+import { LM } from './landmarks.js';
 
 const L = 0.12; // upper arm == forearm length (normalized image units)
 const WRIST_Y = 0.25;
@@ -66,4 +66,76 @@ export function hangingPose(elbowAngle, { headHeight = 0.06, kneeTuck = 0, legsV
     set(ankle, x, ankleY, legVis);
   }
   return lm;
+}
+
+/** Standing under the bar with arms down (off the bar). */
+export function standingPose() {
+  const lm = hangingPose(170);
+  for (const [s, e, w] of [
+    [LM.LEFT_SHOULDER, LM.LEFT_ELBOW, LM.LEFT_WRIST],
+    [LM.RIGHT_SHOULDER, LM.RIGHT_ELBOW, LM.RIGHT_WRIST],
+  ]) {
+    lm[e] = { ...lm[e], x: lm[s].x, y: lm[s].y + L };
+    lm[w] = { ...lm[w], x: lm[s].x, y: lm[s].y + 2 * L };
+  }
+  return lm;
+}
+
+/**
+ * A scripted set: hang, reps that get slower (concentric durations in ms),
+ * optionally a failed rep with the chin short of the bar, then let go.
+ * Returns {duration, at(ms) -> landmarks}.
+ */
+export function scriptedSet({
+  pulls = [650, 680, 720, 800, 930, 1100],
+  failLast = true,
+  top = 15,
+  rest = 1500,
+} = {}) {
+  const keys = []; // [time, angle, poseOpts|null(off bar)]
+  let t = 0;
+  const add = (dt, angle, opts = {}) => keys.push([(t += dt), angle, opts]);
+  keys.push([0, 170, null]);
+  add(800, 170, null);
+  add(10, 170);
+  add(900, 170);
+  const reps = failLast ? [...pulls, 1400] : pulls;
+  reps.forEach((d, i) => {
+    const fail = failLast && i === reps.length - 1;
+    const opts = fail ? { headHeight: 0 } : {};
+    add(d, fail ? 60 : top, opts);
+    add(200, fail ? 60 : top, opts);
+    add(900, 170);
+    add(400, 170);
+  });
+  add(10, 170, null);
+  add(rest, 170, null);
+  const duration = t;
+
+  return {
+    duration,
+    at(ms) {
+      const time = ((ms % duration) + duration) % duration;
+      let i = keys.findIndex(([kt]) => kt > time);
+      if (i <= 0) i = keys.length - 1;
+      const [t0, a0, o0] = keys[i - 1];
+      const [t1, a1, o1] = keys[i];
+      if (o0 === null || o1 === null) return standingPose();
+      const k = t1 > t0 ? (time - t0) / (t1 - t0) : 1;
+      return hangingPose(a0 + (a1 - a0) * k, { ...o0, ...o1 });
+    },
+  };
+}
+
+/** Same interface as pose.js's detector, driven by a script instead of a camera. */
+export function createSimDetector(script = scriptedSet()) {
+  let start = null;
+  return {
+    delegate: 'SIM',
+    detect(_video, nowMs) {
+      start ??= nowMs;
+      return script.at(nowMs - start);
+    },
+    close() {},
+  };
 }

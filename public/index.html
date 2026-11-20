@@ -18,8 +18,14 @@
             <span id="fps" class="fps"></span>
           </div>
           <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+          <div id="rest" class="rest" hidden>
+            <small>Rest</small>
+            <span id="rest-time">0:00</span>
+            <small id="rest-next"></small>
+          </div>
           <div class="hud-bottom">
-            <div class="reps"><span id="rep-count">0</span><small>pull-ups</small></div>
+            <div class="reps"><span id="rep-count">0</span><small id="rep-label">pull-ups</small></div>
+            <div id="speed" class="speed" aria-label="Rep speed"></div>
             <div id="sets" class="sets"></div>
           </div>
         </div>
@@ -28,9 +34,19 @@
         <button id="start" class="primary">Start camera</button>
         <button id="flip" disabled>Flip camera</button>
         <button id="voice">Voice: on</button>
+        <button id="plan-btn">Plan</button>
         <label class="button file">Analyze a video<input id="file" type="file" accept="video/*" /></label>
       </nav>
     </main>
+
+    <dialog id="plan" class="sheet">
+      <header>
+        <h2>Training plan</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="plan-body"></div>
+    </dialog>
+
     <script type="module" src="src/app.js"></script>
   </body>
 </html>
