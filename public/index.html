@@ -49,7 +49,8 @@
         <button id="muscles-btn">Muscles</button>
         <button id="replay-btn" disabled>Replay</button>
         <button id="ghost-btn">Ghost: on</button>
-        <label class="button file wide">Analyze a video<input id="file" type="file" accept="video/*" /></label>
+        <button id="mu-btn" class="half">Muscle-up</button>
+        <label class="button file half">Analyze a video<input id="file" type="file" accept="video/*" /></label>
       </nav>
     </main>
 
@@ -67,6 +68,14 @@
         <button class="close" data-close aria-label="Close">✕</button>
       </header>
       <div id="muscles-body"></div>
+    </dialog>
+
+    <dialog id="mu" class="sheet">
+      <header>
+        <h2>First muscle-up</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="mu-body"></div>
     </dialog>
 
     <dialog id="replay" class="sheet">

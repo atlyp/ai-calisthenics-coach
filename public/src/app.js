@@ -8,6 +8,7 @@ import { Workout, formatRest } from './workout.js';
 import { renderPlan } from './views/plan.js';
 import { createSimDetector } from './sim.js';
 import { MusclesSheet } from './views/muscles.js';
+import { renderMuscleUp } from './views/muscleup.js';
 import { liveHeat } from './muscles.js';
 import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './recorder.js';
 
@@ -442,6 +443,13 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
   });
 }
+
+// ---- Muscle-up prediction ---------------------------------------------------------
+
+$('mu-btn').addEventListener('click', () => {
+  renderMuscleUp($('mu-body'), store);
+  $('mu').showModal();
+});
 
 // ---- Muscles sheet -------------------------------------------------------------
 

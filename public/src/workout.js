@@ -21,6 +21,12 @@ export function sayRest(sec) {
   return m ? `${mins} ${s}` : `${s} seconds`;
 }
 
+/** How high the pull went: shoulder rise in upper-arm lengths (0 if unknown). */
+export function pullHeight(rep) {
+  const rise = rep?.startShoulderY - rep?.minShoulderY;
+  return Number.isFinite(rise) && rep.upperArm > 0 ? Math.max(0, rise / rep.upperArm) : 0;
+}
+
 const join = (...parts) => parts.filter(Boolean).join(' ');
 
 export class Workout {
@@ -57,12 +63,13 @@ export class Workout {
     switch (ev.type) {
       case 'set-start': {
         this.fatigue.reset();
-        Object.assign(st, { inSet: true, reps: 0, noReps: 0, speeds: [], loss: 0, level: 'fresh', rest: null, faults: [] });
+        Object.assign(st, { inSet: true, reps: 0, noReps: 0, speeds: [], loss: 0, level: 'fresh', rest: null, faults: [], maxRise: 0 });
         const target = st.suggestion && !st.suggestion.done ? st.suggestion.targetReps : 0;
         return target ? { say: `Go. Target ${target}.`, show: `Set started · target ${target}`, tone: 'info' } : base;
       }
       case 'rep': {
         st.reps = ev.reps;
+        st.maxRise = Math.max(st.maxRise ?? 0, pullHeight(ev.rep));
         const f = this.fatigue.addRep(ev.rep?.speed);
         this.refreshSpeeds();
         if (!f.changed) return base;
@@ -105,6 +112,7 @@ export class Workout {
       maxLoss: Math.round(this.fatigue.maxLoss * 100) / 100,
       endedBy: this.fatigue.endedBy,
       faults: st.faults ?? [],
+      maxRise: Math.round((st.maxRise ?? 0) * 100) / 100,
       at: this.clock(),
     };
     this.store.addSet(this.date, set, this.exercise);
