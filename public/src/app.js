@@ -1,5 +1,7 @@
 import { createPoseDetector } from './pose.js';
 import { drawPose } from './draw.js';
+import { pullUpFeatures } from './features.js';
+import { PullUpCounter } from './pullup.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -11,6 +13,10 @@ const fpsEl = $('fps');
 const startBtn = $('start');
 const flipBtn = $('flip');
 const fileInput = $('file');
+const repsBox = document.querySelector('.reps');
+const repCountEl = $('rep-count');
+const setsEl = $('sets');
+const debug = new URLSearchParams(location.search).has('debug');
 
 const state = {
   detector: null,
@@ -21,10 +27,19 @@ const state = {
   lastVideoTime: -1,
   frames: 0,
   fpsWindow: [],
+  counter: new PullUpCounter(),
+  sets: [],
 };
 
 // Exposed for debugging and the automated smoke test.
-window.__coach = { get status() { return statusEl.textContent; }, get frames() { return state.frames; }, error: null, delegate: null };
+window.__coach = {
+  get status() { return statusEl.textContent; },
+  get frames() { return state.frames; },
+  get reps() { return state.counter.reps; },
+  get phase() { return state.counter.phase; },
+  error: null,
+  delegate: null,
+};
 
 function setStatus(text) {
   if (statusEl.textContent !== text) statusEl.textContent = text;
@@ -102,17 +117,55 @@ function updateFps(now) {
   const w = state.fpsWindow;
   w.push(now);
   while (w.length && now - w[0] > 1000) w.shift();
-  fpsEl.textContent = `${w.length} fps · ${state.detector.delegate}`;
+  let text = `${w.length} fps · ${state.detector.delegate}`;
+  const a = state.counter.smoothedAngle;
+  if (debug && a !== undefined) text += ` · ${state.counter.phase} · elbow ${Math.round(a)}°`;
+  fpsEl.textContent = text;
 }
+
+function showReps(n) {
+  repCountEl.textContent = String(n);
+  repsBox.classList.remove('pulse');
+  void repsBox.offsetWidth; // restart the animation
+  repsBox.classList.add('pulse');
+}
+
+function handleEvent(ev) {
+  switch (ev.type) {
+    case 'set-start':
+      showReps(0);
+      break;
+    case 'rep':
+      showReps(ev.reps);
+      break;
+    case 'set-end':
+      if (ev.reps > 0) {
+        state.sets.push(ev.reps);
+        setsEl.textContent = `Sets: ${state.sets.join(' · ')}`;
+      }
+      break;
+  }
+}
+
+const PHASE_HINTS = {
+  off: 'Grab the bar and hang with straight arms.',
+  hang: 'Ready. Pull!',
+  up: 'Pull!',
+  top: 'Now lower all the way down.',
+};
 
 function processFrame(now) {
   resizeCanvas();
   const landmarks = state.detector.detect(video, now);
   state.frames++;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (landmarks) {
-    drawPose(ctx, landmarks);
-    setStatus('Tracking');
+  const features = pullUpFeatures(landmarks);
+  state.counter.update(features, now).forEach(handleEvent);
+  if (landmarks) drawPose(ctx, landmarks);
+  if (features.visible) {
+    setStatus(PHASE_HINTS[state.counter.phase]);
+  } else if (landmarks) {
+    setStatus("Can't see your arms. Make sure your arms and the bar are in frame.");
   } else {
     setStatus('No body detected. Step back so your whole body is in frame.');
   }

@@ -81,6 +81,50 @@ html, body {
 
 .fps:empty { display: none; }
 
+.hud-bottom {
+  margin-top: auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reps {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 16px;
+  padding: 8px 18px 10px;
+  min-width: 110px;
+}
+
+.reps span {
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.reps small { color: var(--muted); font-size: 13px; }
+
+.reps.pulse span { animation: pulse 0.35s ease-out; color: var(--accent); }
+
+@keyframes pulse {
+  from { transform: scale(1.35); }
+  to { transform: scale(1); }
+}
+
+.sets {
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sets:empty { display: none; }
+
 .controls {
   display: flex;
   gap: 8px;
