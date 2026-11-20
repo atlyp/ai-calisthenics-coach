@@ -3,7 +3,8 @@
 // are processed without errors. Uses the Chrome DevTools Protocol directly
 // (Node 22+ has a global WebSocket), so no extra dependencies are needed.
 //
-//   npm run smoke            (set CHROME_PATH to override the browser)
+//   npm run smoke            (set CHROME_PATH to override the browser,
+//                             SMOKE_SCREENSHOT=out.png to save a phone screenshot)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,6 +114,10 @@ const evaluate = async (expression) => {
 };
 
 await send('Runtime.enable');
+// Emulate a phone viewport (iPhone 14-ish) so layout issues show up.
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+await send('Page.reload');
+await sleep(500);
 await waitFor(() => evaluate('!!window.__coach'), 'app script to load');
 await evaluate("document.getElementById('start').click()");
 
@@ -125,6 +130,12 @@ while (Date.now() < end) {
 }
 
 const extra = process.env.SMOKE_EVAL ? await evaluate(process.env.SMOKE_EVAL) : undefined;
+// SMOKE_SCREENSHOT=path.png saves what the phone screen looks like.
+if (process.env.SMOKE_SCREENSHOT) {
+  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(process.env.SMOKE_SCREENSHOT, Buffer.from(shot.result.data, 'base64'));
+  console.log('Screenshot saved to', process.env.SMOKE_SCREENSHOT);
+}
 ws.close();
 const browserExited = new Promise((r) => browser.once('exit', r));
 cleanup();

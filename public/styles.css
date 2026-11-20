@@ -81,6 +81,25 @@ html, body {
 
 .fps:empty { display: none; }
 
+.feedback {
+  align-self: center;
+  margin-top: 18px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.feedback.show { opacity: 1; transform: none; }
+.feedback.bad { color: var(--bad); border: 1px solid var(--bad); }
+.feedback.good { color: var(--accent); }
+.feedback.info { color: var(--text); }
+
 .hud-bottom {
   margin-top: auto;
   display: flex;
@@ -126,17 +145,15 @@ html, body {
 .sets:empty { display: none; }
 
 .controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
   padding: 10px 12px max(10px, env(safe-area-inset-bottom));
   background: var(--panel);
-  flex-wrap: wrap;
 }
 
 button,
 .button {
-  flex: 1;
-  min-width: 110px;
   appearance: none;
   border: 1px solid #2a313b;
   background: #1f252d;

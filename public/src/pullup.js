@@ -1,34 +1,56 @@
-// Pull-up rep counter: a small state machine over the (smoothed) elbow angle.
+// Pull-up rep counter with form checks: a small state machine over the smoothed
+// elbow angle, plus per-rep tracking of chin height and leg movement.
 //
-//   off ──grab bar, arms straight──▶ hang ──start pulling──▶ up ──elbows bent past top──▶ top
-//                                     ▲                       │                          │
-//                                     └────arms straight──────┴──────────────────────────┘
+//   off ──grab bar, arms straight──▶ hang ──start pulling──▶ up ──chin over bar──▶ top
+//                                     ▲                       │ (gave up)          │
+//                                     │                       ▼                    ▼
+//                                     └────arms straight──── down ◀────────────────┘
+//                                                             │ pulled again before
+//                                                             └─ straightening → up (half rep)
 //
-// A rep is counted when you reach the top, and the next one can't start until
-// you've come back down to a hang. Letting go of the bar ends the set.
+// A rep is judged the moment the chin clears the bar (or when you start coming
+// back down without clearing it). Faults turn it into a "no rep":
+//   chin        – elbows bent to the top but chin stayed below the bar
+//   partial     – pull stopped well short of the top
+//   no-lockout  – rep started without straightening the arms at the bottom (half rep)
+//   kipping     – knees driven up / hips swung to get over the bar
+// Letting go of the bar ends the set.
 import { Ema } from './geometry.js';
 
 export const PULLUP_DEFAULTS = Object.freeze({
-  topAngle: 90, // elbow angle (deg) that counts as "at the top"
+  topAngle: 90, // elbow angle (deg) that counts as "elbows fully bent"
   bottomAngle: 150, // elbow angle that counts as "arms straight"
   startDrop: 10, // degrees below bottomAngle before a pull is considered started
+  partialMinDrop: 30, // a pull must bend at least this far below bottomAngle to be called out
+  reverseDeg: 20, // degrees of travel back the other way that count as changing direction
+  kipTuck: 0.2, // leg shortening (fraction of hanging leg length) that counts as kipping
+  kipHipAngle: 140, // shoulder-hip-knee angle below this counts as kipping (side view)
   smoothing: 0.5, // EMA alpha for the elbow angle
   offBarMs: 700, // hands below shoulders this long = set over
 });
+
+export const FAULTS = Object.freeze(['chin', 'partial', 'no-lockout', 'kipping']);
 
 export class PullUpCounter {
   constructor(options = {}) {
     this.opts = { ...PULLUP_DEFAULTS, ...options };
     this.phase = 'off';
     this.reps = 0;
+    this.noReps = 0;
     this.angle = new Ema(this.opts.smoothing);
+    this.legBaseline = new Ema(0.2);
     this.offSince = null;
+    this.rep = null;
+    this.downMax = 0;
   }
 
   /**
    * Feed one frame of features (from pullUpFeatures) at time t (ms).
-   * Returns a list of events: {type: 'set-start'} | {type: 'rep', reps} |
-   * {type: 'set-end', reps}.
+   * Returns events:
+   *   {type: 'set-start'}
+   *   {type: 'rep', reps, rep}
+   *   {type: 'no-rep', faults: string[], rep}
+   *   {type: 'set-end', reps, noReps}
    */
   update(f, t) {
     const o = this.opts;
@@ -42,7 +64,8 @@ export class PullUpCounter {
         if (t - this.offSince >= o.offBarMs) {
           this.phase = 'off';
           this.offSince = null;
-          events.push({ type: 'set-end', reps: this.reps });
+          this.rep = null;
+          events.push({ type: 'set-end', reps: this.reps, noReps: this.noReps });
         }
         return events;
       }
@@ -54,26 +77,104 @@ export class PullUpCounter {
         if (f.onBar && a >= o.bottomAngle) {
           this.phase = 'hang';
           this.reps = 0;
+          this.noReps = 0;
+          this.legBaseline.reset();
           events.push({ type: 'set-start' });
         }
         break;
+
       case 'hang':
-        if (a < o.bottomAngle - o.startDrop) this.phase = 'up';
-        break;
-      case 'up':
-        if (a <= o.topAngle) {
-          this.phase = 'top';
-          this.reps++;
-          events.push({ type: 'rep', reps: this.reps });
-        } else if (a >= o.bottomAngle) {
-          this.phase = 'hang';
+        if (f.legLength) this.legBaseline.next(f.legLength);
+        if (a < o.bottomAngle - o.startDrop) {
+          this.beginRep(t, true);
+          this.phase = 'up';
+          this.track(f, a);
         }
         break;
+
+      case 'up': {
+        this.track(f, a);
+        const rep = this.rep;
+        // If we can't see the face, fall back to elbow angle alone.
+        const reachedTop = rep.chinSeen ? rep.chinCleared : a <= o.topAngle;
+        if (reachedTop) {
+          this.judge(events, []);
+          this.phase = 'top';
+        } else if (a >= rep.minAngle + o.reverseDeg) {
+          // Coming back down without getting over the bar.
+          if (rep.minAngle <= o.topAngle) this.judge(events, ['chin']);
+          else if (rep.minAngle <= o.bottomAngle - o.partialMinDrop) this.judge(events, ['partial']);
+          // else: tiny movement (adjusting grip) — ignore silently.
+          this.phase = 'down';
+          this.downMax = a;
+        }
+        break;
+      }
+
       case 'top':
-        if (a >= o.bottomAngle) this.phase = 'hang';
+        this.track(f, a);
+        if (a >= this.rep.minAngle + o.reverseDeg) {
+          this.phase = 'down';
+          this.downMax = a;
+        }
+        break;
+
+      case 'down':
+        this.downMax = Math.max(this.downMax, a);
+        if (a >= o.bottomAngle) {
+          this.phase = 'hang';
+        } else if (a <= this.downMax - o.reverseDeg) {
+          // Started pulling again without straightening the arms.
+          this.beginRep(t, false);
+          this.phase = 'up';
+          this.track(f, a);
+        }
         break;
     }
     return events;
+  }
+
+  beginRep(t, fromLockout) {
+    this.rep = {
+      startedAt: t,
+      fromLockout,
+      minAngle: Infinity,
+      chinSeen: false,
+      chinCleared: false,
+      maxTuck: 0,
+      minHipAngle: 180,
+      judged: false,
+    };
+  }
+
+  track(f, a) {
+    const rep = this.rep;
+    rep.minAngle = Math.min(rep.minAngle, a);
+    if (f.chinAboveBar !== null && f.chinAboveBar !== undefined) {
+      rep.chinSeen = true;
+      if (f.chinAboveBar) rep.chinCleared = true;
+    }
+    const base = this.legBaseline.value;
+    if (f.legLength && base) rep.maxTuck = Math.max(rep.maxTuck, 1 - f.legLength / base);
+    if (Number.isFinite(f.hipAngle)) rep.minHipAngle = Math.min(rep.minHipAngle, f.hipAngle);
+  }
+
+  judge(events, faults) {
+    const o = this.opts;
+    const rep = this.rep;
+    if (rep.judged) return;
+    rep.judged = true;
+    const all = [...faults];
+    if (!rep.fromLockout) all.push('no-lockout');
+    if (rep.maxTuck >= o.kipTuck || rep.minHipAngle < o.kipHipAngle) all.push('kipping');
+    rep.faults = all;
+    if (all.length === 0) {
+      this.reps++;
+      events.push({ type: 'rep', reps: this.reps, rep });
+    } else {
+      this.noReps++;
+      events.push({ type: 'no-rep', faults: all, rep });
+    }
   }
 
   get smoothedAngle() {

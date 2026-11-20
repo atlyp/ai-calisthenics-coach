@@ -1,7 +1,8 @@
 import { createPoseDetector } from './pose.js';
-import { drawPose } from './draw.js';
+import { drawPose, drawGuide } from './draw.js';
 import { pullUpFeatures } from './features.js';
 import { PullUpCounter } from './pullup.js';
+import { VoiceCoach, coachLine, FAULT_INFO } from './coach.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -16,6 +17,8 @@ const fileInput = $('file');
 const repsBox = document.querySelector('.reps');
 const repCountEl = $('rep-count');
 const setsEl = $('sets');
+const feedbackEl = $('feedback');
+const voiceBtn = $('voice');
 const debug = new URLSearchParams(location.search).has('debug');
 
 const state = {
@@ -29,6 +32,9 @@ const state = {
   fpsWindow: [],
   counter: new PullUpCounter(),
   sets: [],
+  voice: new VoiceCoach(),
+  highlight: { joints: [], until: 0 },
+  feedbackTimer: 0,
 };
 
 // Exposed for debugging and the automated smoke test.
@@ -37,6 +43,8 @@ window.__coach = {
   get frames() { return state.frames; },
   get reps() { return state.counter.reps; },
   get phase() { return state.counter.phase; },
+  get noReps() { return state.counter.noReps; },
+  get feedback() { return feedbackEl.textContent; },
   error: null,
   delegate: null,
 };
@@ -130,7 +138,19 @@ function showReps(n) {
   repsBox.classList.add('pulse');
 }
 
-function handleEvent(ev) {
+function showFeedback(text, tone) {
+  feedbackEl.textContent = text;
+  feedbackEl.className = `feedback show ${tone}`;
+  clearTimeout(state.feedbackTimer);
+  state.feedbackTimer = setTimeout(() => feedbackEl.classList.remove('show'), 2500);
+}
+
+function handleEvent(ev, now) {
+  const line = coachLine(ev);
+  if (line) {
+    state.voice.say(line.say);
+    if (line.show) showFeedback(line.show, line.tone);
+  }
   switch (ev.type) {
     case 'set-start':
       showReps(0);
@@ -138,9 +158,12 @@ function handleEvent(ev) {
     case 'rep':
       showReps(ev.reps);
       break;
+    case 'no-rep':
+      state.highlight = { joints: ev.faults.flatMap((f) => FAULT_INFO[f]?.joints ?? []), until: now + 1500 };
+      break;
     case 'set-end':
-      if (ev.reps > 0) {
-        state.sets.push(ev.reps);
+      if (ev.reps > 0 || ev.noReps > 0) {
+        state.sets.push(ev.noReps ? `${ev.reps} (+${ev.noReps} no-rep)` : String(ev.reps));
         setsEl.textContent = `Sets: ${state.sets.join(' · ')}`;
       }
       break;
@@ -160,8 +183,16 @@ function processFrame(now) {
   state.frames++;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const features = pullUpFeatures(landmarks);
-  state.counter.update(features, now).forEach(handleEvent);
-  if (landmarks) drawPose(ctx, landmarks);
+  state.counter.update(features, now).forEach((ev) => handleEvent(ev, now));
+  if (features.visible && features.onBar && state.counter.phase !== 'off') {
+    drawGuide(ctx, features.barY, {
+      color: features.chinAboveBar ? 'rgba(62,230,168,0.9)' : 'rgba(255,255,255,0.55)',
+    });
+  }
+  if (landmarks) {
+    const highlight = now < state.highlight.until ? state.highlight.joints : [];
+    drawPose(ctx, landmarks, { highlight });
+  }
   if (features.visible) {
     setStatus(PHASE_HINTS[state.counter.phase]);
   } else if (landmarks) {
@@ -190,6 +221,8 @@ async function run(startSource) {
   try {
     await ensureDetector();
     await startSource();
+    state.counter = new PullUpCounter();
+    showReps(0);
     state.running = true;
     startBtn.textContent = 'Stop';
     flipBtn.disabled = !state.stream;
@@ -211,7 +244,22 @@ function stop() {
   setStatus('Stopped.');
 }
 
-startBtn.addEventListener('click', () => (state.running ? stop() : run(startCamera)));
+startBtn.addEventListener('click', () => {
+  state.voice.unlock(); // speech must be unlocked inside a tap on iOS
+  state.running ? stop() : run(startCamera);
+});
+
+function renderVoiceButton() {
+  voiceBtn.textContent = !state.voice.supported ? 'Voice: n/a' : state.voice.enabled ? 'Voice: on' : 'Voice: off';
+  voiceBtn.disabled = !state.voice.supported;
+}
+renderVoiceButton();
+
+voiceBtn.addEventListener('click', () => {
+  state.voice.unlock();
+  state.voice.setEnabled(!state.voice.enabled);
+  renderVoiceButton();
+});
 
 flipBtn.addEventListener('click', () => {
   state.facing = state.facing === 'user' ? 'environment' : 'user';
@@ -219,6 +267,7 @@ flipBtn.addEventListener('click', () => {
 });
 
 fileInput.addEventListener('change', () => {
+  state.voice.unlock();
   const file = fileInput.files?.[0];
   if (file) run(() => startFile(file));
   fileInput.value = '';
