@@ -428,3 +428,9 @@ button.active { border-color: var(--accent); color: var(--accent); }
 
 .drills { margin: 8px 0 0; padding-left: 20px; }
 .drills li { margin: 3px 0; font-size: 14px; }
+
+/* ---- Step 8: polish ---------------------------------------------------- */
+
+a.button { color: var(--text); text-decoration: none; display: block; }
+.sheet .pill-row .button, .sheet .pill-row button { flex: 1; }
+button.danger { color: var(--bad); border-color: rgba(255, 93, 93, 0.5); }

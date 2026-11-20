@@ -3,7 +3,7 @@ import { drawPose, drawGuide } from './draw.js';
 import { pullUpFeatures } from './features.js';
 import { PullUpCounter } from './pullup.js';
 import { VoiceCoach, FAULT_INFO } from './coach.js';
-import { Store } from './storage.js';
+import { Store, MemoryStorage } from './storage.js';
 import { Workout, formatRest } from './workout.js';
 import { renderPlan } from './views/plan.js';
 import { createSimDetector } from './sim.js';
@@ -37,7 +37,8 @@ const debug = params.has('debug');
 // ?sim replaces the camera with a scripted virtual athlete (demos and tests).
 const simMode = params.has('sim');
 
-const store = new Store();
+// The demo athlete's sets must never mix with your real history.
+const store = new Store(simMode ? new MemoryStorage() : undefined);
 
 const state = {
   detector: null,
@@ -374,6 +375,26 @@ function loop() {
 // The rest timer keeps running even when the camera is off.
 setInterval(renderRest, 250);
 
+// ---- Keep the screen on while training -------------------------------------------
+
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => (wakeLock = null));
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    // Not supported or denied (e.g. low battery): the app still works.
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.running) keepAwake(true);
+});
+
 async function run(startSource) {
   startBtn.disabled = true;
   try {
@@ -382,6 +403,7 @@ async function run(startSource) {
     state.counter = new PullUpCounter();
     showReps(0);
     state.running = true;
+    keepAwake(true);
     startBtn.textContent = 'Stop';
     flipBtn.disabled = !state.stream;
     requestAnimationFrame(loop);
@@ -394,6 +416,7 @@ async function run(startSource) {
 
 function stop() {
   state.running = false;
+  keepAwake(false);
   stopSource();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   startBtn.textContent = 'Start camera';
@@ -512,5 +535,18 @@ ghostBtn.addEventListener('click', () => {
   localStorage.setItem('ghost', state.ghostOn ? 'on' : 'off');
   renderGhostBtn();
 });
+
+// ---- First run & offline -----------------------------------------------------------
+
+if (!simMode && !localStorage.getItem('welcomed')) {
+  localStorage.setItem('welcomed', '1');
+  $('welcome').showModal();
+}
+if (simMode) setStatus('Demo mode: tap Start to watch a virtual athlete do a set.');
+
+const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !isLocal) {
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline mode unavailable', err));
+}
 
 renderSets();

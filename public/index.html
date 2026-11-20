@@ -4,6 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0d10" />
+    <meta name="description" content="A phone-camera personal trainer that counts your pull-ups, checks your form, coaches you out loud and adapts your training. Runs in the browser; video never leaves your phone." />
+    <meta property="og:title" content="AI Calisthenics Coach" />
+    <meta property="og:description" content="Counts pull-ups, calls out bad reps, races your best rep and predicts your first muscle-up. All on-device." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Coach" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <title>AI Calisthenics Coach</title>
     <link rel="stylesheet" href="styles.css" />
     <script type="importmap">
@@ -53,6 +62,32 @@
         <label class="button file half">Analyze a video<input id="file" type="file" accept="video/*" /></label>
       </nav>
     </main>
+
+    <dialog id="welcome" class="sheet">
+      <header>
+        <h2>Welcome to your coach</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div>
+        <div class="card">
+          <strong>1 · Set up the phone</strong>
+          <p>Prop it 2–3 m in front of the bar, angled up, so the bar, your face and ideally your legs are all in view.</p>
+        </div>
+        <div class="card">
+          <strong>2 · Tap Start and hang</strong>
+          <p>Grab the bar with straight arms. The coach counts out loud, calls out bad reps, and tells you when to end the set.</p>
+        </div>
+        <div class="card">
+          <strong>3 · Follow the plan</strong>
+          <p>Rest timers, next-set targets, tomorrow's workout, your muscle heat map and muscle-up date all build from your sets.</p>
+        </div>
+        <p class="muted">Everything runs on your phone: no account, and video never leaves the device. Tip: add it to your home screen. After one visit it works offline.</p>
+        <div class="pill-row">
+          <a class="button" href="?sim">Watch a demo</a>
+          <button class="primary" data-close>Let's go</button>
+        </div>
+      </div>
+    </dialog>
 
     <dialog id="plan" class="sheet">
       <header>

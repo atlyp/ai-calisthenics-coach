@@ -66,5 +66,20 @@ export function renderPlan(root, workout) {
     ),
   );
 
-  root.replaceChildren(today, next);
+  const exportBtn = el('button', {}, 'Export data');
+  exportBtn.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(workout.store.data, null, 2)], { type: 'application/json' });
+    const a = el('a', { href: URL.createObjectURL(blob), download: `coach-history-${workout.date}.json` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  const resetBtn = el('button', { class: 'danger' }, 'Reset all data');
+  resetBtn.addEventListener('click', () => {
+    if (!confirm('Delete all saved sets, your ghost rep and your profile from this device?')) return;
+    workout.store.clear();
+    location.reload();
+  });
+  const data = el('section', {}, el('h3', {}, 'Your data'), el('p', { class: 'muted' }, 'Saved only on this device.'), el('div', { class: 'pill-row' }, exportBtn, resetBtn));
+
+  root.replaceChildren(today, next, data);
 }
