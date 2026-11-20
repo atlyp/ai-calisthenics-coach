@@ -6,6 +6,14 @@
     <meta name="theme-color" content="#0b0d10" />
     <title>AI Calisthenics Coach</title>
     <link rel="stylesheet" href="styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
   </head>
   <body>
     <main id="app">
@@ -35,6 +43,8 @@
         <button id="flip" disabled>Flip camera</button>
         <button id="voice">Voice: on</button>
         <button id="plan-btn">Plan</button>
+        <button id="replay-btn" disabled>Replay</button>
+        <button id="ghost-btn">Ghost: on</button>
         <label class="button file">Analyze a video<input id="file" type="file" accept="video/*" /></label>
       </nav>
     </main>
@@ -45,6 +55,25 @@
         <button class="close" data-close aria-label="Close">✕</button>
       </header>
       <div id="plan-body"></div>
+    </dialog>
+
+    <dialog id="replay" class="sheet">
+      <header>
+        <h2 id="replay-title">3D replay</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div>
+        <div id="replay-view" class="replay-view"></div>
+        <input id="replay-scrub" class="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub" />
+        <div class="pill-row replay-controls">
+          <button id="replay-play">Pause</button>
+          <button data-speed="0.25">¼×</button>
+          <button data-speed="0.5" class="active">½×</button>
+          <button data-speed="1">1×</button>
+          <button id="replay-which">Show best</button>
+        </div>
+        <p class="muted small">Drag to rotate · pinch or scroll to zoom</p>
+      </div>
     </dialog>
 
     <script type="module" src="src/app.js"></script>

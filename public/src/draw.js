@@ -2,8 +2,10 @@ import { SKELETON } from './landmarks.js';
 import { isVisible } from './geometry.js';
 
 /** Draws the tracked skeleton onto a canvas sized to the video frame. */
-export function drawPose(ctx, landmarks, { color = '#3ee6a8', jointColor = '#ffffff', highlight = [] } = {}) {
+export function drawPose(ctx, landmarks, { color = '#3ee6a8', jointColor = '#ffffff', highlight = [], alpha = 1 } = {}) {
   const { width: w, height: h } = ctx.canvas;
+  ctx.save();
+  ctx.globalAlpha = alpha;
   const scale = Math.max(2, Math.min(w, h) / 160);
   ctx.lineCap = 'round';
   ctx.lineWidth = scale * 1.5;
@@ -24,6 +26,7 @@ export function drawPose(ctx, landmarks, { color = '#3ee6a8', jointColor = '#fff
     ctx.arc(p.x * w, p.y * h, scale * 1.6, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 }
 
 /** Horizontal dashed guide line at normalized height y (e.g. the bar). */

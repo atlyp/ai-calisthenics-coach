@@ -288,3 +288,22 @@ button.primary {
 }
 
 .muted { color: var(--muted); }
+
+/* ---- Step 5: replay ----------------------------------------------------- */
+
+.replay-view {
+  width: 100%;
+  height: min(52dvh, 460px);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0b0d10;
+  touch-action: none;
+}
+
+.scrub { width: 100%; margin: 10px 0 4px; accent-color: var(--accent); }
+
+.replay-controls button { flex: 1; min-width: 0; padding: 10px 6px; }
+
+button.active { border-color: var(--accent); color: var(--accent); }
+
+.small { font-size: 12px; text-align: center; }

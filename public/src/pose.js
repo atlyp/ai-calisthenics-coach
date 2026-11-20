@@ -31,11 +31,14 @@ export async function createPoseDetector({ model = MODEL_URL } = {}) {
   let lastTs = -1;
   return {
     delegate,
+    /** 3D world landmarks (metres, hip-centred) from the latest detect() call. */
+    world: null,
     /** Returns the 33 normalized landmarks of the first person, or null. */
     detect(video, nowMs) {
       const ts = Math.max(Math.round(nowMs), lastTs + 1); // timestamps must strictly increase
       lastTs = ts;
       const result = landmarker.detectForVideo(video, ts);
+      this.world = result.worldLandmarks?.[0] ?? null;
       return result.landmarks?.[0] ?? null;
     },
     close() {

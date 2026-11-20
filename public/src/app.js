@@ -7,6 +7,7 @@ import { Store } from './storage.js';
 import { Workout, formatRest } from './workout.js';
 import { renderPlan } from './views/plan.js';
 import { createSimDetector } from './sim.js';
+import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -48,6 +49,11 @@ const state = {
   workout: new Workout({ store }),
   voice: new VoiceCoach(),
   highlight: { joints: [], until: 0 },
+  recorder: new RepRecorder(),
+  ghost: store.getGhost(), // best rep ever (clip)
+  ghostOn: localStorage.getItem('ghost') !== 'off',
+  ghostRun: null, // {clip, start, rep} while racing the ghost
+  replay: null,
   feedbackTimer: 0,
 };
 
@@ -59,6 +65,7 @@ window.__coach = {
   get phase() { return state.counter.phase; },
   get noReps() { return state.counter.noReps; },
   get feedback() { return feedbackEl.textContent; },
+  get clips() { return { last: !!state.recorder.last, ghost: !!state.ghost }; },
   state,
   store,
   error: null,
@@ -226,6 +233,7 @@ function handleEvent(ev, now) {
     case 'rep':
       showReps(ev.reps);
       renderSpeed();
+      raceResult(ev.rep);
       break;
     case 'no-rep':
       state.highlight = { joints: ev.faults.flatMap((f) => FAULT_INFO[f]?.joints ?? []), until: now + 1500 };
@@ -235,6 +243,42 @@ function handleEvent(ev, now) {
       renderSets();
       break;
   }
+}
+
+// ---- Ghost rep ----------------------------------------------------------------
+
+function raceResult(rep) {
+  const run = state.ghostRun;
+  if (!run || run.rep !== rep) return;
+  const diff = (rep.concentricMs - run.clip.concentricMs) / 1000;
+  if (diff < -0.05) showFeedback(`Beat your ghost by ${(-diff).toFixed(2)}s!`, 'good');
+  else if (diff > 0.05) showFeedback(`Ghost won by ${diff.toFixed(2)}s`, 'info');
+}
+
+function onClip(clip) {
+  if (!clip) return;
+  $('replay-btn').disabled = false;
+  if (isBetterGhost(clip, state.ghost)) {
+    const first = !state.ghost;
+    state.ghost = clip;
+    store.setGhost(clip);
+    if (!first) showFeedback("New best rep! That's your new ghost.", 'good');
+  }
+}
+
+function drawGhost(now, landmarks) {
+  const { counter } = state;
+  if (!state.ghostOn || !state.ghost || !landmarks) return;
+  // Start racing when a new pull begins.
+  if (counter.phase === 'up' && counter.rep && state.ghostRun?.rep !== counter.rep) {
+    state.ghostRun = { clip: state.ghost, start: now, rep: counter.rep };
+  }
+  const run = state.ghostRun;
+  if (!run || now - run.start > run.clip.durationMs) return;
+  const clip = run.clip;
+  const ghost = unpackImage(frameAt(clip, now - run.start).p);
+  const aligned = alignGhost(ghost, unpackImage(clip.frames[0].p), landmarks);
+  if (aligned) drawPose(ctx, aligned, { color: '#b58cff', jointColor: '#e3d4ff', alpha: 0.45 });
 }
 
 const PHASE_HINTS = {
@@ -253,7 +297,12 @@ function processFrame(now) {
   state.frames++;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const features = pullUpFeatures(landmarks);
-  state.counter.update(features, now).forEach((ev) => handleEvent(ev, now));
+  for (const ev of state.counter.update(features, now)) {
+    handleEvent(ev, now);
+    onClip(state.recorder.onEvent(ev, now));
+  }
+  onClip(state.recorder.push(now, landmarks, state.detector.world ?? null, state.counter.phase, state.counter.rep));
+  drawGhost(now, landmarks);
   if (features.visible && features.onBar && state.counter.phase !== 'off') {
     drawGuide(ctx, features.barY, {
       color: features.chinAboveBar ? 'rgba(62,230,168,0.9)' : 'rgba(255,255,255,0.55)',
@@ -360,5 +409,57 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
   });
 }
+
+// ---- 3D replay ------------------------------------------------------------------
+
+const replayDialog = $('replay');
+let replayWhich = 'last';
+
+async function openReplay(which = replayWhich) {
+  const clip = which === 'best' ? state.ghost : state.recorder.last ?? state.ghost;
+  if (!clip) return;
+  replayWhich = which;
+  state.replay?.dispose();
+  $('replay-title').textContent = which === 'best' ? 'Best rep (your ghost)' : 'Last rep';
+  $('replay-which').textContent = which === 'best' ? 'Show last' : 'Show best';
+  $('replay-which').disabled = !state.ghost || !state.recorder.last;
+  if (!replayDialog.open) replayDialog.showModal();
+  try {
+    const { mountReplay } = await import('./views/replay.js');
+    state.replay = await mountReplay($('replay-view'), clip, {
+      onTime: (f) => ($('replay-scrub').value = String(Math.round(f * 1000))),
+    });
+    window.__coach.replayReady = true;
+  } catch (err) {
+    fail(err);
+  }
+}
+
+$('replay-btn').addEventListener('click', () => openReplay(state.recorder.last ? 'last' : 'best'));
+$('replay-btn').disabled = !state.ghost;
+$('replay-which').addEventListener('click', () => openReplay(replayWhich === 'best' ? 'last' : 'best'));
+$('replay-play').addEventListener('click', (e) => {
+  if (state.replay) e.target.textContent = state.replay.toggle() ? 'Pause' : 'Play';
+});
+$('replay-scrub').addEventListener('input', (e) => state.replay?.seek(Number(e.target.value) / 1000));
+for (const b of document.querySelectorAll('[data-speed]')) {
+  b.addEventListener('click', () => {
+    state.replay?.setSpeed(Number(b.dataset.speed));
+    document.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('active', x === b));
+  });
+}
+replayDialog.addEventListener('close', () => {
+  state.replay?.dispose();
+  state.replay = null;
+});
+
+const ghostBtn = $('ghost-btn');
+const renderGhostBtn = () => (ghostBtn.textContent = state.ghostOn ? 'Ghost: on' : 'Ghost: off');
+renderGhostBtn();
+ghostBtn.addEventListener('click', () => {
+  state.ghostOn = !state.ghostOn;
+  localStorage.setItem('ghost', state.ghostOn ? 'on' : 'off');
+  renderGhostBtn();
+});
 
 renderSets();
