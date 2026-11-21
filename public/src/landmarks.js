@@ -17,6 +17,10 @@ export const LM = Object.freeze({
   RIGHT_KNEE: 26,
   LEFT_ANKLE: 27,
   RIGHT_ANKLE: 28,
+  LEFT_HEEL: 29,
+  RIGHT_HEEL: 30,
+  LEFT_FOOT: 31,
+  RIGHT_FOOT: 32,
 });
 
 // Bones drawn in the overlay (face omitted to keep it clean).

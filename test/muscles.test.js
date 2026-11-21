@@ -66,3 +66,31 @@ test('heatColor ramps from cold to red', () => {
   assert.ok(r1 === 1 && g1 < 0.3);
   assert.deepEqual(heatColor(2), heatColor(1));
 });
+
+import { setEngagement } from '../public/src/muscles.js';
+
+test('per-rep logs: bad reps heat the muscles their fault takes off less', () => {
+  const clean = { log: [{ q: 100, n: {}, c: 1 }, { q: 100, n: {}, c: 1 }] };
+  const countedShallow = { log: [{ q: 100, n: {}, c: 1 }, { q: 60, n: { depth: 1 }, c: 1 }] };
+  const strictShallow = { log: [{ q: 100, n: {}, c: 1 }, { q: 60, n: { depth: 1 }, c: 0 }] };
+  const a = setLoad(clean, 'squat');
+  const b = setLoad(countedShallow, 'squat');
+  const c = setLoad(strictShallow, 'squat');
+  assert.equal(a.glutes, 1.6);
+  assert.equal(b.glutes, 0.8 + 0.4, 'shallow rep: half the glute credit');
+  assert.equal(c.glutes, 0.8, "strict mode: a rep that doesn't count gives nothing");
+  assert.ok(b.quads > b.glutes);
+});
+
+test('setEngagement: average % engaged per muscle across counted reps', () => {
+  const e = setEngagement({ log: [{ n: {}, c: 1 }, { n: { depth: 1 }, c: 1 }] }, 'squat');
+  assert.equal(e.quads, 0.9);
+  assert.ok(Math.abs(e.glutes - 0.6) < 1e-9);
+  assert.deepEqual(setEngagement({ log: [{ n: { depth: 1 }, c: 0 }] }, 'squat'), {});
+  assert.equal(setEngagement({ reps: 5 }, 'squat').quads, 1, 'old sets: plain activation');
+});
+
+test('holds count as a quarter of a rep per second in the heat map', () => {
+  const plank = periodHeat([{ date: '2026-11-20', exercise: 'plank', sets: [{ reps: 60, log: Array.from({ length: 60 }, () => ({ n: {}, c: 1 })) }] }], '2026-11-20');
+  assert.equal(plank.load.abs, 15);
+});

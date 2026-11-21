@@ -4,8 +4,10 @@
 // the returned lines.
 import { FatigueTracker } from './fatigue.js';
 import { nextSet, planNextWorkout } from './planner.js';
-import { coachLine } from './coach.js';
+import { coachLine, FAULT_INFO } from './coach.js';
 import { isoDate } from './storage.js';
+import { getExercise } from './exercises.js';
+import { infoFor } from './tracker.js';
 
 export function formatRest(sec) {
   const m = Math.floor(sec / 60);
@@ -29,12 +31,18 @@ export function pullHeight(rep) {
 
 const join = (...parts) => parts.filter(Boolean).join(' ');
 
+const pick = (arr, rng) => arr[Math.floor(rng() * arr.length) % arr.length];
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
 export class Workout {
-  constructor({ store, clock = () => Date.now(), exercise = 'pullup' }) {
+  constructor({ store, clock = () => Date.now(), exercise = 'pullup', style = 'calm', mode = 'strict', rng = Math.random }) {
     this.store = store;
     this.clock = clock;
-    this.exercise = exercise;
+    this.style = style;
+    this.mode = mode;
+    this.rng = rng;
     this.fatigue = new FatigueTracker();
+    this.setExercise(exercise);
     this.state = {
       inSet: false,
       reps: 0,
@@ -48,6 +56,19 @@ export class Workout {
     };
   }
 
+  /** Switch exercise: rest/targets are per exercise. */
+  setExercise(id) {
+    if (this.exercise === id) return;
+    this.exercise = id;
+    this.ex = getExercise(id);
+    this.info = this.ex.kind === 'pullup' ? { ...FAULT_INFO, ...infoFor(this.ex) } : infoFor(this.ex);
+    if (this.state) Object.assign(this.state, { inSet: false, rest: null, suggestion: null, lastSet: null, speeds: [] });
+  }
+
+  get unit() {
+    return this.ex.kind === 'hold' ? 'seconds' : 'reps';
+  }
+
   get date() {
     return isoDate(this.clock());
   }
@@ -59,17 +80,26 @@ export class Workout {
   /** Handle one rep-counter event. Returns at most one {say, show, tone} line. */
   handle(ev) {
     const st = this.state;
-    const base = coachLine(ev);
+    const hold = this.ex.kind === 'hold';
+    const base = coachLine(ev, { style: this.style, rng: this.rng, info: this.info, hold });
     switch (ev.type) {
       case 'set-start': {
         this.fatigue.reset();
-        Object.assign(st, { inSet: true, reps: 0, noReps: 0, speeds: [], loss: 0, level: 'fresh', rest: null, faults: [], maxRise: 0 });
+        Object.assign(st, { inSet: true, reps: 0, noReps: 0, flagged: 0, qualities: [], speeds: [], loss: 0, level: 'fresh', rest: null, faults: [], maxRise: 0 });
         const target = st.suggestion && !st.suggestion.done ? st.suggestion.targetReps : 0;
-        return target ? { say: `Go. Target ${target}.`, show: `Set started · target ${target}`, tone: 'info' } : base;
+        const unit = hold ? ' seconds' : '';
+        return target ? { say: `Go. Target ${target}${unit}.`, show: `Set started · target ${target}${unit}`, tone: 'info' } : base;
       }
       case 'rep': {
         st.reps = ev.reps;
+        if (Number.isFinite(ev.rep?.quality)) st.qualities = [...(st.qualities ?? []), ev.rep.quality];
+        if (ev.flagged) {
+          st.flagged = (st.flagged ?? 0) + 1;
+          st.faults = [...new Set([...(st.faults ?? []), ...(ev.faults ?? [])])];
+        }
+        if (hold) return base;
         st.maxRise = Math.max(st.maxRise ?? 0, pullHeight(ev.rep));
+        if (ev.flagged && this.ex.kind === 'pullup') this.fatigue.addFailure(ev.faults ?? []);
         const f = this.fatigue.addRep(ev.rep?.speed);
         this.refreshSpeeds();
         if (!f.changed) return base;
@@ -82,6 +112,9 @@ export class Workout {
       case 'no-rep': {
         st.noReps++;
         st.faults = [...new Set([...(st.faults ?? []), ...ev.faults])];
+        if (Number.isFinite(ev.rep?.quality)) st.qualities = [...(st.qualities ?? []), ev.rep.quality];
+        // Missing the top of a pull-up is fatigue; elsewhere it's usually form.
+        if (this.ex.kind !== 'pullup') return base;
         const f = this.fatigue.addFailure(ev.faults);
         st.level = this.fatigue.level;
         if (f.changed && f.level === 'stop') return { ...base, say: join(base.say, '. End the set.') };
@@ -115,19 +148,29 @@ export class Workout {
       maxRise: Math.round((st.maxRise ?? 0) * 100) / 100,
       at: this.clock(),
     };
+    if (ev.log) {
+      set.log = ev.log;
+      set.flagged = ev.flagged ?? 0;
+      set.mode = this.mode;
+      set.quality = Math.round(avg(ev.log.map((r) => r.q)) ?? 100);
+    }
     this.store.addSet(this.date, set, this.exercise);
     st.lastSet = set;
     const next = nextSet(this.todaySets());
     st.suggestion = next;
-    const reps = `${set.reps} ${set.reps === 1 ? 'rep' : 'reps'}`;
+    const hold = this.ex.kind === 'hold';
+    const unit = hold ? 'second' : 'rep';
+    const reps = `${set.reps} ${set.reps === 1 ? unit : `${unit}s`}`;
+    const said = coachLine({ type: 'set-end', reps: set.reps, noReps: set.noReps }, { style: this.style, rng: this.rng, hold })?.say ?? `Set done. ${reps}.`;
+    const quality = set.quality !== undefined ? ` · quality ${set.quality}%` : '';
     if (next.done) {
       st.rest = null;
-      return { say: `Set done. ${reps}. ${next.note}`, show: `Set done: ${reps}. Workout complete!`, tone: 'info' };
+      return { say: `${said} ${next.note}`, show: `Set done: ${reps}${quality}. Workout complete!`, tone: 'info' };
     }
     st.rest = { until: this.clock() + next.restSec * 1000, targetReps: next.targetReps, announced: false };
     return {
-      say: `Set done. ${reps}. Rest ${sayRest(next.restSec)}, then ${next.targetReps}.`,
-      show: `Set done: ${reps} · rest ${formatRest(next.restSec)} · next ${next.targetReps}`,
+      say: `${said} Rest ${sayRest(next.restSec)}, then ${next.targetReps}.`,
+      show: `Set done: ${reps}${quality} · rest ${formatRest(next.restSec)} · next ${next.targetReps}`,
       tone: 'info',
     };
   }
@@ -143,7 +186,13 @@ export class Workout {
     const r = this.state.rest;
     if (!r || r.announced || this.clock() < r.until) return null;
     r.announced = true;
-    return { say: `Rest is over. Next set: ${r.targetReps}.`, show: `Go! Next set: ${r.targetReps} reps`, tone: 'good' };
+    const unit = this.ex.kind === 'hold' ? 'seconds' : 'reps';
+    const lines = {
+      hype: [`Rest is over. Next set: ${r.targetReps}. Let's go!`, `Time's up. Next set: ${r.targetReps}. You've got this.`],
+      calm: [`Rest is over. Next set: ${r.targetReps}.`],
+      minimal: [`Next set: ${r.targetReps}.`],
+    };
+    return { say: pick(lines[this.style] ?? lines.calm, this.rng), show: `Go! Next set: ${r.targetReps} ${unit}`, tone: 'good' };
   }
 
   /** Plan for the next training day (tomorrow by default). */

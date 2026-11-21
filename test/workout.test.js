@@ -7,7 +7,7 @@ function setup() {
   let now = Date.parse('2026-11-20T18:00:00');
   const clock = () => now;
   const store = new Store(new MemoryStorage());
-  const w = new Workout({ store, clock });
+  const w = new Workout({ store, clock, rng: () => 0 });
   return { w, store, advance: (ms) => (now += ms), clock };
 }
 
@@ -80,7 +80,7 @@ test('empty sets (grabbed the bar, let go) are not saved', () => {
 test('history persists across reloads and drives tomorrow\'s plan', () => {
   const storage = new MemoryStorage();
   const clock = () => Date.parse('2026-11-20T18:00:00');
-  const w1 = new Workout({ store: new Store(storage), clock });
+  const w1 = new Workout({ store: new Store(storage), clock, rng: () => 0 });
   w1.handle({ type: 'set-start' });
   for (let i = 1; i <= 10; i++) w1.handle(rep(i, 1));
   w1.handle({ type: 'set-end', reps: 10, noReps: 0 });

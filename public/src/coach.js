@@ -1,4 +1,6 @@
-// What the coach says, and a small wrapper around the browser's speech synthesis.
+// What the coach says, and a wrapper around the browser's speech synthesis
+// with voice choice, speed, pitch and a few coaching personalities, so it
+// sounds like a person and not a counter.
 import { LM } from './landmarks.js';
 
 export const FAULT_INFO = Object.freeze({
@@ -16,37 +18,142 @@ export const FAULT_INFO = Object.freeze({
   },
 });
 
-/** Maps a counter event to {say, show, tone} for the UI and voice, or null. */
-export function coachLine(ev) {
+/** Coaching personalities: how much the coach talks, and how. */
+export const STYLES = Object.freeze({
+  hype: {
+    label: 'Hype coach',
+    start: ["Let's go!", "Alright, let's get it.", 'Here we go. Make every rep count.'],
+    praise: ['nice', "that's it", 'beautiful', 'strong', 'perfect'],
+    praiseEvery: 3,
+    noRep: ["Nope, that one doesn't count.", "That one doesn't count."],
+    flagged: ['Counted, but', 'Okay, but'],
+    end: ['Nice set! {reps}.', 'Boom. {reps}. Shake it out.', 'Great work. {reps}.'],
+  },
+  calm: {
+    label: 'Calm coach',
+    start: ['Ready when you are.', 'Okay. Nice and controlled.'],
+    praise: ['good', 'nice form'],
+    praiseEvery: 5,
+    noRep: ['No rep.', 'Not quite.'],
+    flagged: ['Counted.'],
+    end: ['Set done. {reps}.', 'Good set. {reps}.'],
+  },
+  minimal: {
+    label: 'Counts only',
+    start: ['Go.'],
+    praise: [],
+    praiseEvery: 0,
+    noRep: ['No rep.'],
+    flagged: [''],
+    end: ['{reps}.'],
+  },
+});
+
+const pick = (arr, rng) => arr[Math.floor(rng() * arr.length) % arr.length];
+const repsText = (n, unit = 'rep') => `${n} ${n === 1 ? unit : `${unit}s`}`;
+
+/**
+ * Maps a tracker event to {say, show, tone} for the voice and the screen, or null.
+ * `info` describes faults ({id: {say, show}}), `hold` = the score is seconds.
+ */
+export function coachLine(ev, { style = 'calm', rng = Math.random, info = FAULT_INFO, hold = false } = {}) {
+  const s = STYLES[style] ?? STYLES.calm;
+  const cue = (faults) => (faults ?? []).map((f) => info[f]).filter(Boolean);
   switch (ev.type) {
     case 'set-start':
-      return { say: 'Ready', show: 'Set started', tone: 'info' };
-    case 'rep':
-      return { say: String(ev.reps), show: null, tone: 'good' };
+      return { say: pick(s.start, rng), show: 'Set started', tone: 'info' };
+    case 'rep': {
+      const n = ev.reps;
+      if (hold) {
+        if (n % 10 !== 0) return { say: '', show: null, tone: 'good' };
+        return { say: n === 30 && style === 'hype' ? '30 seconds. Keep breathing.' : `${n} seconds`, show: null, tone: 'good' };
+      }
+      if (ev.flagged) {
+        const c = cue(ev.faults);
+        return {
+          say: `${n}. ${pick(s.flagged, rng)} ${c[0]?.say ?? ''}`.replace(/\s+/g, ' ').trim(),
+          show: `Rep ${n} counted · flagged: ${c.map((i) => i.show).join(' · ')}`,
+          tone: 'warn',
+        };
+      }
+      const great = (ev.rep?.quality ?? 100) >= 95;
+      const praise = s.praiseEvery && great && n % s.praiseEvery === 0 && s.praise.length ? `, ${pick(s.praise, rng)}` : '';
+      return { say: `${n}${praise}`, show: null, tone: 'good' };
+    }
     case 'no-rep': {
-      const info = ev.faults.map((f) => FAULT_INFO[f]).filter(Boolean);
+      const c = cue(ev.faults);
+      if (hold) return { say: c[0]?.say ?? '', show: c.map((i) => i.show).join(' · '), tone: 'bad', throttle: true };
       return {
-        say: `No rep. ${info[0]?.say ?? ''}`.trim(),
-        show: info.map((i) => i.show).join(' · '),
+        say: `${pick(s.noRep, rng)} ${c[0]?.say ?? ''}`.trim(),
+        show: c.map((i) => i.show).join(' · '),
         tone: 'bad',
       };
     }
     case 'set-end': {
       if (ev.reps === 0 && !ev.noReps) return null;
-      const reps = `${ev.reps} ${ev.reps === 1 ? 'rep' : 'reps'}`;
-      return { say: `Set done. ${reps}.`, show: `Set done: ${reps}`, tone: 'info' };
+      const reps = hold ? repsText(ev.reps, 'second') : repsText(ev.reps);
+      return { say: pick(s.end, rng).replace('{reps}', reps), show: `Set done: ${reps}`, tone: 'info' };
     }
     default:
       return null;
   }
 }
 
+// ---- Voices -------------------------------------------------------------------------
+
+const GOOD = /natural|neural|premium|enhanced|wavenet|journey|studio|siri/i;
+const KNOWN = /samantha|ava|allison|zoe|evan|nathan|joelle|noelle|aria|jenny|guy|davis|emma|brian|andrew|libby|sonia|ryan|serena|karen|daniel|moira|tessa/i;
+const NOVELTY = /compact|espeak|albert|bad news|bahh|bells|boing|bubbles|cellos|jester|organ|superstar|trinoids|whisper|wobble|zarvox|hysterical|junior|ralph|fred|kathy|grandma|grandpa|rocko|shelley|reed|flo|eddy|sandy/i;
+
+/** Scores how human a voice is likely to sound (higher = better). */
+export function voiceScore(v, lang = 'en') {
+  const name = `${v.name} ${v.voiceURI ?? ''}`;
+  let score = 0;
+  if (GOOD.test(name)) score += 5;
+  if (/google/i.test(name)) score += 3;
+  if (KNOWN.test(name)) score += 2;
+  if (NOVELTY.test(name)) score -= 8;
+  const vl = (v.lang ?? '').toLowerCase().replace('_', '-');
+  if (vl.startsWith(lang.toLowerCase().slice(0, 2))) score += 3;
+  if (vl === 'en-us') score += 1;
+  if (v.localService) score += 0.5; // works offline
+  return score;
+}
+
+/** Voices best-first, limited to the user's language when there are any. */
+export function rankVoices(voices, lang = 'en') {
+  const base = lang.slice(0, 2).toLowerCase();
+  const same = voices.filter((v) => (v.lang ?? '').toLowerCase().startsWith(base));
+  return [...(same.length ? same : voices)].sort((a, b) => voiceScore(b, lang) - voiceScore(a, lang));
+}
+
+export const VOICE_DEFAULTS = Object.freeze({ enabled: true, voiceURI: null, rate: 1, pitch: 1, style: 'hype' });
+
 export class VoiceCoach {
-  constructor({ synth = globalThis.speechSynthesis, Utterance = globalThis.SpeechSynthesisUtterance } = {}) {
+  constructor({ synth = globalThis.speechSynthesis, Utterance = globalThis.SpeechSynthesisUtterance, settings = {}, now = () => Date.now() } = {}) {
     this.synth = synth;
     this.Utterance = Utterance;
+    this.now = now;
     this.supported = !!(synth && Utterance);
-    this.enabled = this.supported;
+    this.settings = { ...VOICE_DEFAULTS, ...settings };
+    this.enabled = this.supported && this.settings.enabled;
+    this.lastSaid = { text: '', at: 0 };
+  }
+
+  /** All voices, best first. May be empty until the browser loads them. */
+  voices(lang = globalThis.navigator?.language ?? 'en') {
+    if (!this.supported) return [];
+    return rankVoices(this.synth.getVoices?.() ?? [], lang);
+  }
+
+  get voice() {
+    const all = this.voices();
+    return all.find((v) => v.voiceURI === this.settings.voiceURI) ?? all[0] ?? null;
+  }
+
+  configure(patch) {
+    this.settings = { ...this.settings, ...patch };
+    if ('enabled' in patch) this.setEnabled(patch.enabled);
   }
 
   /** iOS only allows speech after a user gesture: call this from a tap handler. */
@@ -58,18 +165,30 @@ export class VoiceCoach {
     this.synth.speak(u);
   }
 
-  say(text) {
-    if (!this.enabled || !text) return;
+  /** Speak now. `throttle` skips a line identical to one said in the last 4 s. */
+  say(text, { throttle = false, force = false } = {}) {
+    if ((!this.enabled && !force) || !this.supported || !text) return;
+    const t = this.now();
+    if (throttle && text === this.lastSaid.text && t - this.lastSaid.at < 4000) return;
+    this.lastSaid = { text, at: t };
     // Never let feedback pile up behind the action: drop anything still queued.
     if (this.synth.pending) this.synth.cancel();
     const u = new this.Utterance(text);
-    u.lang = 'en-US';
-    u.rate = 1.1;
+    const v = this.voice;
+    if (v) {
+      u.voice = v;
+      u.lang = v.lang;
+    } else {
+      u.lang = 'en-US';
+    }
+    u.rate = this.settings.rate;
+    u.pitch = this.settings.pitch;
     this.synth.speak(u);
   }
 
   setEnabled(on) {
-    this.enabled = on && this.supported;
+    this.enabled = !!on && this.supported;
+    this.settings.enabled = !!on;
     if (!this.enabled && this.supported) this.synth.cancel();
   }
 }
