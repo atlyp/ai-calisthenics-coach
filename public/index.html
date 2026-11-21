@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0d10" />
-    <meta name="description" content="A phone-camera personal trainer that counts your pull-ups, checks your form, coaches you out loud and adapts your training. Runs in the browser; video never leaves your phone." />
+    <meta name="description" content="A phone-camera personal trainer: counts your reps, scores every rep's form, coaches you out loud and maps the muscles you train, for pull-ups, push-ups, squats, glutes and 30+ exercises. Video never leaves your phone." />
     <meta property="og:title" content="AI Calisthenics Coach" />
     <meta property="og:description" content="Counts pull-ups, calls out bad reps, races your best rep and predicts your first muscle-up. All on-device." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -31,37 +31,71 @@
         <canvas id="overlay"></canvas>
         <div class="hud">
           <div class="hud-top">
-            <span id="status" class="status">Tap Start, then prop your phone up so your whole body is in view.</span>
+            <div class="hud-left">
+              <span id="status" class="status">Tap Start, then prop your phone up so your whole body is in view.</span>
+              <button id="mode-chip" class="mode-chip" type="button" title="Counting mode">Strict</button>
+            </div>
             <div class="hud-right">
               <span id="fps" class="fps"></span>
               <div id="live-body" class="live-body" hidden></div>
             </div>
           </div>
           <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+          <div id="rep-score" class="rep-score" hidden><b id="rep-score-q">100%</b><small id="rep-score-why"></small></div>
           <div id="rest" class="rest" hidden>
             <small>Rest</small>
             <span id="rest-time">0:00</span>
             <small id="rest-next"></small>
+            <div id="rest-summary" class="rest-summary"></div>
           </div>
           <div class="hud-bottom">
             <div class="reps"><span id="rep-count">0</span><small id="rep-label">pull-ups</small></div>
-            <div id="speed" class="speed" aria-label="Rep speed"></div>
+            <div class="hud-mid">
+              <div id="quality" class="quality" aria-label="Rep quality"></div>
+              <div id="speed" class="speed" aria-label="Rep speed"></div>
+            </div>
+            <div id="depth" class="depth" hidden><i></i><b></b></div>
             <div id="sets" class="sets"></div>
           </div>
         </div>
       </section>
       <nav class="controls">
         <button id="start" class="primary">Start camera</button>
-        <button id="flip" disabled>Flip camera</button>
-        <button id="voice">Voice: on</button>
+        <button id="exercise-btn" class="half exercise-btn">Pull-up ▾</button>
+        <button id="flip" disabled>Flip</button>
+        <button id="review-btn">Review</button>
         <button id="plan-btn">Plan</button>
         <button id="muscles-btn">Muscles</button>
         <button id="replay-btn" disabled>Replay</button>
-        <button id="ghost-btn">Ghost: on</button>
-        <button id="mu-btn" class="half">Muscle-up</button>
-        <label class="button file half">Analyze a video<input id="file" type="file" accept="video/*" /></label>
+        <button id="settings-btn">Settings</button>
+        <button id="mu-btn">Muscle-up</button>
+        <label class="button file">Video<input id="file" type="file" accept="video/*" /></label>
       </nav>
     </main>
+
+    <dialog id="exercise" class="sheet">
+      <header>
+        <h2>Choose exercise</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="exercise-body"></div>
+    </dialog>
+
+    <dialog id="settings" class="sheet">
+      <header>
+        <h2>Settings</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="settings-body"></div>
+    </dialog>
+
+    <dialog id="review" class="sheet">
+      <header>
+        <h2>Review your reps</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="review-body"></div>
+    </dialog>
 
     <dialog id="welcome" class="sheet">
       <header>
@@ -70,16 +104,16 @@
       </header>
       <div>
         <div class="card">
-          <strong>1 · Set up the phone</strong>
-          <p>Prop it 2–3 m in front of the bar, angled up, so the bar, your face and ideally your legs are all in view.</p>
+          <strong>1 · Pick an exercise</strong>
+          <p>Pull-ups, push-ups, squats, lunges, glute bridges, RDLs, dips, curls, planks and more. Each one shows where to put the phone.</p>
         </div>
         <div class="card">
-          <strong>2 · Tap Start and hang</strong>
-          <p>Grab the bar with straight arms. The coach counts out loud, calls out bad reps, and tells you when to end the set.</p>
+          <strong>2 · Tap Start and train</strong>
+          <p>Every rep gets a quality score. The coach counts out loud, calls out bad form, and tells you when to end the set. Choose Strict (bad reps don't count) or Count all (they count, flagged for review) in Settings.</p>
         </div>
         <div class="card">
           <strong>3 · Follow the plan</strong>
-          <p>Rest timers, next-set targets, tomorrow's workout, your muscle heat map and muscle-up date all build from your sets.</p>
+          <p>Review shows every rep and how to fix it. Rest timers, next-set targets, the muscle map and your muscle-up date all build from your sets.</p>
         </div>
         <p class="muted">Everything runs on your phone: no account, and video never leaves the device. Tip: add it to your home screen. After one visit it works offline.</p>
         <div class="pill-row">

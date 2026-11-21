@@ -1,15 +1,20 @@
 import { createPoseDetector } from './pose.js';
 import { drawPose, drawGuide } from './draw.js';
-import { pullUpFeatures } from './features.js';
-import { PullUpCounter } from './pullup.js';
-import { VoiceCoach, FAULT_INFO } from './coach.js';
+import { VoiceCoach, VOICE_DEFAULTS } from './coach.js';
 import { Store, MemoryStorage } from './storage.js';
 import { Workout, formatRest } from './workout.js';
 import { renderPlan } from './views/plan.js';
-import { createSimDetector } from './sim.js';
+import { createSimDetector, scriptedSet } from './sim.js';
+import { exerciseSet } from './puppet.js';
 import { MusclesSheet } from './views/muscles.js';
 import { renderMuscleUp } from './views/muscleup.js';
-import { liveHeat } from './muscles.js';
+import { renderPicker } from './views/picker.js';
+import { renderSettings } from './views/settings.js';
+import { renderReview } from './views/review.js';
+import { mountAnatomy } from './views/anatomy.js';
+import { liveHeat, MUSCLES } from './muscles.js';
+import { getExercise } from './exercises.js';
+import { ExerciseTracker, MODES } from './tracker.js';
 import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,26 +26,54 @@ const statusEl = $('status');
 const fpsEl = $('fps');
 const startBtn = $('start');
 const flipBtn = $('flip');
-const voiceBtn = $('voice');
 const fileInput = $('file');
 const repsBox = document.querySelector('.reps');
 const repCountEl = $('rep-count');
+const repLabelEl = $('rep-label');
 const setsEl = $('sets');
 const feedbackEl = $('feedback');
 const speedEl = $('speed');
+const qualityEl = $('quality');
+const scoreEl = $('rep-score');
+const depthEl = $('depth');
 const restEl = $('rest');
 const restTimeEl = $('rest-time');
 const restNextEl = $('rest-next');
-const planDialog = $('plan');
+const restSummaryEl = $('rest-summary');
+const modeChip = $('mode-chip');
+const exerciseBtn = $('exercise-btn');
 const params = new URLSearchParams(location.search);
 const debug = params.has('debug');
 // ?sim replaces the camera with a scripted virtual athlete (demos and tests).
 const simMode = params.has('sim');
 
+// ---- Settings (one place for the whole app) -------------------------------------
+
+const SETTINGS_KEY = 'coach.settings';
+function loadSettings() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+  } catch {}
+  const legacyGhost = localStorage.getItem('ghost');
+  return {
+    exercise: 'pullup',
+    mode: 'strict',
+    ghostOn: legacyGhost !== 'off',
+    ...saved,
+    voice: { ...VOICE_DEFAULTS, ...(saved.voice ?? {}) },
+  };
+}
+const settings = loadSettings();
+if (params.get('exercise')) settings.exercise = getExercise(params.get('exercise')).id;
+if (params.get('mode') in MODES) settings.mode = params.get('mode');
+const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+
 // The demo athlete's sets must never mix with your real history.
 const store = new Store(simMode ? new MemoryStorage() : undefined);
 
 const state = {
+  ex: getExercise(settings.exercise),
   detector: null,
   stream: null,
   objectUrl: null,
@@ -49,31 +82,41 @@ const state = {
   lastVideoTime: -1,
   frames: 0,
   fpsWindow: [],
-  counter: new PullUpCounter(),
-  workout: new Workout({ store }),
-  voice: new VoiceCoach(),
+  tracker: null,
+  workout: new Workout({ store, exercise: settings.exercise, style: settings.voice.style, mode: settings.mode }),
+  voice: new VoiceCoach({ settings: settings.voice }),
   highlight: { joints: [], until: 0 },
-  recorder: new RepRecorder(),
-  ghost: store.getGhost(), // best rep ever (clip)
-  ghostOn: localStorage.getItem('ghost') !== 'off',
-  ghostRun: null, // {clip, start, rep} while racing the ghost
+  recorder: new RepRecorder({ keepBad: true }),
+  clips: [], // this session's rep clips, for review
+  setReps: [], // reps of the current set (quality strip, live engagement)
+  ghost: null,
+  ghostRun: null,
   replay: null,
-  liveBody: null, // mini 3D body in the HUD (loaded on first set)
+  liveBody: null,
   livePhase: null,
   feedbackTimer: 0,
+  scoreTimer: 0,
 };
+state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode });
+state.ghost = store.getGhost(state.ex.id);
 
 // Exposed for debugging and the automated smoke test.
 window.__coach = {
   get status() { return statusEl.textContent; },
   get frames() { return state.frames; },
-  get reps() { return state.counter.reps; },
-  get phase() { return state.counter.phase; },
-  get noReps() { return state.counter.noReps; },
+  get reps() { return state.tracker.reps; },
+  get phase() { return state.tracker.phase; },
+  get noReps() { return state.tracker.noReps; },
+  get flagged() { return state.tracker.flagged; },
+  get exercise() { return state.ex.id; },
   get feedback() { return feedbackEl.textContent; },
-  get clips() { return { last: !!state.recorder.last, ghost: !!state.ghost }; },
+  get lastQuality() { return state.tracker.lastRep?.quality ?? null; },
+  get clips() { return { last: !!state.recorder.last, ghost: !!state.ghost, session: state.clips.length }; },
+  selectExercise: (id) => selectExercise(id),
+  setMode: (m) => setMode(m),
   state,
   store,
+  settings,
   error: null,
   delegate: null,
 };
@@ -90,12 +133,50 @@ function fail(err) {
   setStatus(err?.userMessage ?? `Something went wrong: ${err?.message ?? err}`);
 }
 
+// ---- Exercise & mode ------------------------------------------------------------
+
+function simScript(ex) {
+  return ex.kind === 'pullup' ? scriptedSet() : exerciseSet(ex.id, { reps: ex.kind === 'hold' ? 20 : 6, hold: ex.kind === 'hold', fault: ex.kind === 'hold' ? ex.checks?.[0]?.id ?? null : ex.depth ? 'depth' : null });
+}
+
+function selectExercise(id) {
+  const ex = getExercise(id);
+  if (state.tracker.inSet) state.tracker.update(null, performance.now() + 1e6); // close any open set
+  state.ex = ex;
+  settings.exercise = ex.id;
+  saveSettings();
+  state.tracker = new ExerciseTracker(ex, { mode: settings.mode });
+  state.workout.setExercise(ex.id);
+  state.ghost = store.getGhost(ex.id);
+  state.ghostRun = null;
+  state.setReps = [];
+  if (simMode && state.detector) state.detector = Object.assign(createSimDetector(simScript(ex)), { delegate: 'SIM' });
+  exerciseBtn.textContent = `${ex.name} ▾`;
+  repLabelEl.textContent = ex.plural;
+  depthEl.hidden = ex.kind !== 'reps';
+  showReps(0, false);
+  renderQuality();
+  renderSets();
+  $('replay-btn').disabled = !state.ghost && !state.recorder.last;
+  updateLiveHeat();
+  if (!state.running) setStatus(`${ex.name}: ${ex.setup}`);
+}
+
+function setMode(mode) {
+  settings.mode = mode in MODES ? mode : 'strict';
+  saveSettings();
+  state.tracker.mode = settings.mode;
+  state.workout.mode = settings.mode;
+  modeChip.textContent = MODES[settings.mode].label;
+  modeChip.classList.toggle('all', settings.mode === 'all');
+}
+
 // ---- Video sources ------------------------------------------------------------
 
 async function ensureDetector() {
   if (!state.detector) {
     setStatus('Loading pose model…');
-    state.detector = simMode ? createSimDetector() : await createPoseDetector();
+    state.detector = simMode ? createSimDetector(simScript(state.ex)) : await createPoseDetector();
     window.__coach.delegate = state.detector.delegate;
   }
   return state.detector;
@@ -170,13 +251,17 @@ function updateFps(now) {
   w.push(now);
   while (w.length && now - w[0] > 1000) w.shift();
   let text = `${w.length} fps · ${state.detector.delegate}`;
-  const a = state.counter.smoothedAngle;
-  if (debug && a !== undefined) text += ` · ${state.counter.phase} · elbow ${Math.round(a)}°`;
+  if (debug) {
+    const c = state.tracker.counter;
+    const v = c.smoothedAngle ?? c.progressValue;
+    if (v !== undefined) text += ` · ${c.phase} · ${c.smoothedAngle !== undefined ? `elbow ${Math.round(v)}°` : `p ${v.toFixed(2)}`}`;
+  }
   fpsEl.textContent = text;
 }
 
-function showReps(n) {
+function showReps(n, pulse = true) {
   repCountEl.textContent = String(n);
+  if (!pulse) return;
   repsBox.classList.remove('pulse');
   void repsBox.offsetWidth; // restart the animation
   repsBox.classList.add('pulse');
@@ -191,8 +276,46 @@ function showFeedback(text, tone) {
 
 function speak(line) {
   if (!line) return;
-  state.voice.say(line.say);
+  state.voice.say(line.say, { throttle: !!line.throttle });
   if (line.show) showFeedback(line.show, line.tone);
+}
+
+const qClass = (q) => (q >= 85 ? 'good' : q >= 65 ? 'warn' : 'bad');
+
+/** Big score after each rep: "92%" and the main reason it lost points. */
+function showScore(rep) {
+  if (state.ex.kind === 'hold') return;
+  const why = state.tracker.reason(rep);
+  $('rep-score-q').textContent = `${rep.quality}%`;
+  $('rep-score-why').textContent = rep.quality >= 98 ? 'Perfect rep' : (why?.show ?? '');
+  scoreEl.className = `rep-score ${qClass(rep.quality)}`;
+  scoreEl.hidden = false;
+  clearTimeout(state.scoreTimer);
+  state.scoreTimer = setTimeout(() => (scoreEl.hidden = true), 2200);
+}
+
+function renderQuality() {
+  if (state.ex.kind === 'hold') {
+    const n = state.setReps.length;
+    const good = state.setReps.filter((r) => !r.faults?.length).length;
+    qualityEl.replaceChildren();
+    if (n) {
+      const i = document.createElement('i');
+      const pct = Math.round((good / n) * 100);
+      i.className = qClass(pct);
+      i.textContent = `form ${pct}%`;
+      qualityEl.append(i);
+    }
+    return;
+  }
+  qualityEl.replaceChildren(
+    ...state.setReps.slice(-12).map((r) => {
+      const i = document.createElement('i');
+      i.className = `${qClass(r.quality)}${r.counted ? '' : ' rejected'}`;
+      i.textContent = `${r.flagged ? '⚑' : ''}${r.quality}`;
+      return i;
+    }),
+  );
 }
 
 function renderSpeed() {
@@ -209,11 +332,46 @@ function renderSpeed() {
   );
 }
 
+function renderDepth() {
+  if (state.ex.kind !== 'reps') return;
+  const p = state.tracker.counter.progressValue;
+  const v = Number.isFinite(p) ? Math.max(0, Math.min(1.2, p)) : 0;
+  depthEl.firstElementChild.style.height = `${(v / 1.2) * 100}%`;
+  const rep = state.tracker.counter.rep;
+  depthEl.classList.toggle('short', !!rep && rep.maxP < 1 && v < 0.95);
+}
+
 function renderSets() {
   const sets = state.workout.todaySets();
+  const unit = state.ex.kind === 'hold' ? 's' : '';
   setsEl.textContent = sets.length
-    ? `Today: ${sets.map((s) => (s.noReps ? `${s.reps}(+${s.noReps}✗)` : s.reps)).join(' · ')}`
+    ? `Today: ${sets.map((s) => `${s.reps}${unit}${s.noReps ? `(+${s.noReps}✗)` : ''}${s.flagged ? `(${s.flagged}⚑)` : ''}`).join(' · ')}`
     : '';
+}
+
+/** Average muscle engagement of this set's counted reps (dims fault-hit muscles). */
+function setEngagementLive() {
+  const counted = state.setReps.filter((r) => r.counted && r.engagement);
+  if (!counted.length) return null;
+  const sum = {};
+  for (const r of counted) for (const [m, v] of Object.entries(r.engagement)) sum[m] = (sum[m] ?? 0) + v;
+  return Object.fromEntries(Object.entries(sum).map(([m, v]) => [m, v / counted.length]));
+}
+
+function setSummary() {
+  const reps = state.setReps;
+  if (!reps.length) return '';
+  const counted = reps.filter((r) => r.counted);
+  const q = Math.round(reps.reduce((a, r) => a + r.quality, 0) / reps.length);
+  const flagged = reps.filter((r) => r.flagged).length;
+  const eng = Object.entries(setEngagementLive() ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const unit = state.ex.kind === 'hold' ? 'form' : 'quality';
+  return [
+    `${unit} ${q}%${flagged ? ` · ${flagged} flagged` : ''}${reps.length > counted.length ? ` · ${reps.length - counted.length} didn't count` : ''}`,
+    eng.map(([m, v]) => `${MUSCLES[m]?.label ?? m} ${Math.round(v * 100)}%`).join(' · '),
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function renderRest() {
@@ -222,58 +380,104 @@ function renderRest() {
   restEl.hidden = !resting;
   if (resting) {
     restTimeEl.textContent = formatRest(left);
-    restNextEl.textContent = `Next: ${state.workout.state.rest.targetReps} reps`;
+    restNextEl.textContent = `Next: ${state.workout.state.rest.targetReps} ${state.ex.kind === 'hold' ? 'seconds' : 'reps'}`;
   }
   speak(state.workout.tick());
 }
-
-// ---- Events from the rep counter ------------------------------------------------
 
 // ---- Live muscle heat ------------------------------------------------------------
 
 const liveBodyEl = $('live-body');
 
-async function ensureLiveBody() {
-  if (state.liveBody || state.liveBodyLoading) return;
-  state.liveBodyLoading = true;
+/** Front or back: whichever side has more of this exercise's work. */
+function mainSide(ex) {
+  let front = 0, back = 0;
+  for (const [m, a] of Object.entries(ex.activation)) (MUSCLES[m]?.side === 'back' ? (back += a) : (front += a));
+  return back > front ? 'back' : 'front';
+}
+
+function ensureLiveBody() {
+  const side = mainSide(state.ex);
+  if (state.liveBody?.side === side) return;
   liveBodyEl.hidden = false;
-  try {
-    const { mountBodyView } = await import('./views/body.js');
-    state.liveBody = await mountBodyView(liveBodyEl, { interactive: false, autoRotate: true, maxFps: 15 });
-    updateLiveHeat();
-  } catch (err) {
-    console.warn('Live muscle view unavailable', err);
-    liveBodyEl.hidden = true;
-  }
+  state.liveBody = Object.assign(mountAnatomy(liveBodyEl, { sides: [side] }), { side });
+  updateLiveHeat();
 }
 
 function updateLiveHeat() {
+  if (!state.liveBody) return;
   const ws = state.workout.state;
-  const pulling = state.counter.phase === 'up' || state.counter.phase === 'top' ? 1 : 0;
-  state.liveBody?.setHeat(liveHeat({ reps: ws.reps, loss: ws.loss, pulling }));
+  state.liveBody.setHeat(
+    liveHeat({
+      reps: state.tracker.reps,
+      loss: ws.loss,
+      pulling: state.tracker.working ? 1 : 0,
+      exercise: state.ex.id,
+      engagement: setEngagementLive(),
+    }),
+  );
 }
+
+// ---- Events from the tracker ------------------------------------------------------
 
 function handleEvent(ev, now) {
   speak(state.workout.handle(ev));
-  if (ev.type === 'set-start') ensureLiveBody();
   switch (ev.type) {
     case 'set-start':
+      ensureLiveBody();
+      state.setReps = [];
       showReps(0);
       renderSpeed();
+      renderQuality();
       break;
     case 'rep':
+      state.setReps.push(ev.rep);
       showReps(ev.reps);
       renderSpeed();
+      renderQuality();
+      showScore(ev.rep);
+      if (ev.flagged) highlight(ev.faults, now);
       raceResult(ev.rep);
+      updateLiveHeat();
       break;
     case 'no-rep':
-      state.highlight = { joints: ev.faults.flatMap((f) => FAULT_INFO[f]?.joints ?? []), until: now + 1500 };
+      state.setReps.push(ev.rep);
+      highlight(ev.faults, now);
       renderSpeed();
+      renderQuality();
+      showScore(ev.rep);
       break;
     case 'set-end':
       renderSets();
+      restSummaryEl.textContent = setSummary();
       break;
   }
+}
+
+function highlight(faults, now) {
+  const info = state.workout.info;
+  state.highlight = { joints: faults.flatMap((f) => info[f]?.joints ?? []), until: now + 1500 };
+}
+
+/** Keep this session's clips (good and bad reps) so Review can replay them. */
+function onClip(clip) {
+  if (!clip) return;
+  state.clips.push({ exercise: state.ex.id, setAt: null, index: state.setReps.indexOf(clip.rep), clip });
+  if (state.clips.length > 40) state.clips.shift();
+  $('replay-btn').disabled = false;
+  if (isBetterGhost(clip, state.ghost) && state.ex.kind !== 'hold') {
+    const first = !state.ghost;
+    state.ghost = clip;
+    store.setGhost(clip, state.ex.id);
+    if (!first) showFeedback("New best rep! That's your new ghost.", 'good');
+  }
+}
+
+/** Clips get their set's timestamp once the set is saved. */
+function stampClips() {
+  const at = state.workout.state.lastSet?.at;
+  if (!at) return;
+  for (const c of state.clips) if (c.setAt === null && c.exercise === state.ex.id) c.setAt = at;
 }
 
 // ---- Ghost rep ----------------------------------------------------------------
@@ -286,39 +490,37 @@ function raceResult(rep) {
   else if (diff > 0.05) showFeedback(`Ghost won by ${diff.toFixed(2)}s`, 'info');
 }
 
-function onClip(clip) {
-  if (!clip) return;
-  $('replay-btn').disabled = false;
-  if (isBetterGhost(clip, state.ghost)) {
-    const first = !state.ghost;
-    state.ghost = clip;
-    store.setGhost(clip);
-    if (!first) showFeedback("New best rep! That's your new ghost.", 'good');
-  }
-}
-
 function drawGhost(now, landmarks) {
-  const { counter } = state;
-  if (!state.ghostOn || !state.ghost || !landmarks) return;
-  // Start racing when a new pull begins.
-  if (counter.phase === 'up' && counter.rep && state.ghostRun?.rep !== counter.rep) {
-    state.ghostRun = { clip: state.ghost, start: now, rep: counter.rep };
+  const tr = state.tracker;
+  if (!settings.ghostOn || !state.ghost || !landmarks || state.ex.kind === 'hold') return;
+  // Start racing when a new rep begins.
+  if (tr.working && tr.currentRep && state.ghostRun?.rep !== tr.currentRep) {
+    state.ghostRun = { clip: state.ghost, start: now, rep: tr.currentRep };
   }
   const run = state.ghostRun;
   if (!run || now - run.start > run.clip.durationMs) return;
   const clip = run.clip;
   const ghost = unpackImage(frameAt(clip, now - run.start).p);
-  const aligned = alignGhost(ghost, unpackImage(clip.frames[0].p), landmarks);
+  const aligned = alignGhost(ghost, unpackImage(clip.frames[0].p), landmarks, state.ex.anchor ?? 'wrists');
   if (aligned) drawPose(ctx, aligned, { color: '#b58cff', jointColor: '#e3d4ff', alpha: 0.45 });
 }
 
-const PHASE_HINTS = {
+const PULLUP_HINTS = {
   off: 'Grab the bar and hang with straight arms.',
   hang: 'Ready. Pull!',
   up: 'Pull!',
   top: 'Now lower all the way down.',
   down: 'All the way down…',
 };
+
+function hint(tr) {
+  const ex = state.ex;
+  if (ex.kind === 'pullup') return PULLUP_HINTS[tr.phase];
+  if (ex.kind === 'hold') return tr.inSet ? 'Hold it! Breathe.' : ex.postureHint;
+  if (tr.phase === 'off') return ex.postureHint;
+  if (tr.phase === 'ready') return tr.inSet ? 'Next rep.' : 'In position. Start when you are.';
+  return statusEl.textContent;
+}
 
 // ---- Main loop ------------------------------------------------------------------
 
@@ -327,33 +529,30 @@ function processFrame(now) {
   const landmarks = state.detector.detect(video, now);
   state.frames++;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const features = pullUpFeatures(landmarks);
-  for (const ev of state.counter.update(features, now)) {
+  const tr = state.tracker;
+  for (const ev of tr.update(landmarks, now)) {
     handleEvent(ev, now);
     onClip(state.recorder.onEvent(ev, now));
+    if (ev.type === 'set-end') stampClips();
   }
-  onClip(state.recorder.push(now, landmarks, state.detector.world ?? null, state.counter.phase, state.counter.rep));
+  onClip(state.recorder.push(now, landmarks, state.detector.world ?? null, tr.phase, tr.currentRep));
   drawGhost(now, landmarks);
-  if (state.counter.phase !== state.livePhase) {
-    state.livePhase = state.counter.phase;
+  if (tr.phase !== state.livePhase) {
+    state.livePhase = tr.phase;
     updateLiveHeat();
   }
-  if (features.visible && features.onBar && state.counter.phase !== 'off') {
-    drawGuide(ctx, features.barY, {
-      color: features.chinAboveBar ? 'rgba(62,230,168,0.9)' : 'rgba(255,255,255,0.55)',
-    });
+  const f = tr.features;
+  if (state.ex.kind === 'pullup' && f.visible && f.onBar && tr.phase !== 'off') {
+    drawGuide(ctx, f.barY, { color: f.chinAboveBar ? 'rgba(62,230,168,0.9)' : 'rgba(255,255,255,0.55)' });
   }
+  renderDepth();
   if (landmarks) {
-    const highlight = now < state.highlight.until ? state.highlight.joints : [];
-    drawPose(ctx, landmarks, { highlight });
+    const highlightJoints = now < state.highlight.until ? state.highlight.joints : [];
+    drawPose(ctx, landmarks, { highlight: highlightJoints });
   }
-  if (features.visible) {
-    setStatus(PHASE_HINTS[state.counter.phase]);
-  } else if (landmarks) {
-    setStatus("Can't see your arms. Make sure your arms and the bar are in frame.");
-  } else {
-    setStatus('No body detected. Step back so your whole body is in frame.');
-  }
+  if (f.visible) setStatus(hint(tr));
+  else if (landmarks) setStatus(state.ex.kind === 'pullup' ? "Can't see your arms. Make sure your arms and the bar are in frame." : `Can't see enough of you. ${state.ex.setup}`);
+  else setStatus(`No body detected. ${state.ex.setup}`);
   updateFps(now);
 }
 
@@ -400,8 +599,8 @@ async function run(startSource) {
   try {
     await ensureDetector();
     await startSource();
-    state.counter = new PullUpCounter();
-    showReps(0);
+    state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode });
+    showReps(0, false);
     state.running = true;
     keepAwake(true);
     startBtn.textContent = 'Stop';
@@ -437,18 +636,6 @@ flipBtn.addEventListener('click', () => {
   startCamera().catch(fail);
 });
 
-function renderVoiceButton() {
-  voiceBtn.textContent = !state.voice.supported ? 'Voice: n/a' : state.voice.enabled ? 'Voice: on' : 'Voice: off';
-  voiceBtn.disabled = !state.voice.supported;
-}
-renderVoiceButton();
-
-voiceBtn.addEventListener('click', () => {
-  state.voice.unlock();
-  state.voice.setEnabled(!state.voice.enabled);
-  renderVoiceButton();
-});
-
 fileInput.addEventListener('change', () => {
   state.voice.unlock();
   const file = fileInput.files?.[0];
@@ -456,9 +643,9 @@ fileInput.addEventListener('change', () => {
   fileInput.value = '';
 });
 
-$('plan-btn').addEventListener('click', () => {
-  renderPlan($('plan-body'), state.workout);
-  planDialog.showModal();
+modeChip.addEventListener('click', () => {
+  setMode(settings.mode === 'strict' ? 'all' : 'strict');
+  showFeedback(`${MODES[settings.mode].label}: ${MODES[settings.mode].note}`, 'info');
 });
 
 for (const dialog of document.querySelectorAll('dialog')) {
@@ -467,14 +654,64 @@ for (const dialog of document.querySelectorAll('dialog')) {
   });
 }
 
-// ---- Muscle-up prediction ---------------------------------------------------------
+// ---- Sheets -----------------------------------------------------------------------
+
+exerciseBtn.addEventListener('click', () => {
+  renderPicker($('exercise-body'), {
+    current: state.ex.id,
+    onPick: (id) => {
+      selectExercise(id);
+      $('exercise').close();
+    },
+  });
+  $('exercise').showModal();
+});
+
+$('settings-btn').addEventListener('click', () => {
+  renderSettings($('settings-body'), {
+    settings,
+    voice: state.voice,
+    onChange: (patch) => {
+      if (patch.mode) setMode(patch.mode);
+      if ('ghostOn' in patch) settings.ghostOn = patch.ghostOn;
+      if (patch.voice) {
+        Object.assign(settings.voice, patch.voice);
+        state.voice.configure(patch.voice);
+        state.workout.style = settings.voice.style;
+      }
+      saveSettings();
+    },
+  });
+  $('settings').showModal();
+});
+
+$('review-btn').addEventListener('click', () => {
+  renderReview($('review-body'), {
+    store,
+    exercise: state.ex.id,
+    clips: state.clips,
+    onReplay: (clip) => {
+      $('review').close();
+      openReplay('clip', clip);
+    },
+    onSwitch: (id) => {
+      selectExercise(id);
+      $('review').close();
+      showFeedback(`Switched to ${state.ex.name}`, 'info');
+    },
+  });
+  $('review').showModal();
+});
+
+$('plan-btn').addEventListener('click', () => {
+  renderPlan($('plan-body'), state.workout);
+  $('plan').showModal();
+});
 
 $('mu-btn').addEventListener('click', () => {
   renderMuscleUp($('mu-body'), store);
   $('mu').showModal();
 });
-
-// ---- Muscles sheet -------------------------------------------------------------
 
 const musclesDialog = $('muscles');
 const musclesSheet = new MusclesSheet($('muscles-body'), store);
@@ -488,25 +725,31 @@ musclesDialog.addEventListener('close', () => musclesSheet.close());
 
 const replayDialog = $('replay');
 let replayWhich = 'last';
+let replayClip = null;
 
-async function openReplay(which = replayWhich) {
-  const clip = which === 'best' ? state.ghost : state.recorder.last ?? state.ghost;
+async function openReplay(which = replayWhich, clipArg = null) {
+  const clip = which === 'clip' ? clipArg : which === 'best' ? state.ghost : state.recorder.last ?? state.ghost;
   if (!clip) return;
   replayWhich = which;
+  replayClip = clip;
   state.replay?.dispose();
-  $('replay-title').textContent = which === 'best' ? 'Best rep (your ghost)' : 'Last rep';
+  const q = clip.quality !== undefined ? ` · ${clip.quality}%` : '';
+  $('replay-title').textContent = (which === 'best' ? 'Best rep (your ghost)' : which === 'clip' ? 'Rep replay' : 'Last rep') + q;
   $('replay-which').textContent = which === 'best' ? 'Show last' : 'Show best';
   $('replay-which').disabled = !state.ghost || !state.recorder.last;
   if (!replayDialog.open) replayDialog.showModal();
   try {
     const { mountReplay } = await import('./views/replay.js');
+    const showBar = state.ex.kind === 'pullup' || /hang|inverted|l_sit/.test(state.ex.id);
     state.replay = await mountReplay($('replay-view'), clip, {
+      showBar,
       onTime: (f) => ($('replay-scrub').value = String(Math.round(f * 1000))),
     });
     window.__coach.replayReady = true;
   } catch (err) {
     fail(err);
   }
+  void replayClip;
 }
 
 $('replay-btn').addEventListener('click', () => openReplay(state.recorder.last ? 'last' : 'best'));
@@ -527,26 +770,18 @@ replayDialog.addEventListener('close', () => {
   state.replay = null;
 });
 
-const ghostBtn = $('ghost-btn');
-const renderGhostBtn = () => (ghostBtn.textContent = state.ghostOn ? 'Ghost: on' : 'Ghost: off');
-renderGhostBtn();
-ghostBtn.addEventListener('click', () => {
-  state.ghostOn = !state.ghostOn;
-  localStorage.setItem('ghost', state.ghostOn ? 'on' : 'off');
-  renderGhostBtn();
-});
-
 // ---- First run & offline -----------------------------------------------------------
 
 if (!simMode && !localStorage.getItem('welcomed')) {
   localStorage.setItem('welcomed', '1');
   $('welcome').showModal();
 }
-if (simMode) setStatus('Demo mode: tap Start to watch a virtual athlete do a set.');
 
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !isLocal) {
   navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline mode unavailable', err));
 }
 
-renderSets();
+setMode(settings.mode);
+selectExercise(state.ex.id);
+if (simMode) setStatus(`Demo mode: tap Start to watch a virtual athlete do ${state.ex.plural}.`);

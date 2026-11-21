@@ -47,16 +47,18 @@ export function unpackWorld(frame) {
 }
 
 export class RepRecorder {
-  constructor({ bufferMs = 12000 } = {}) {
+  /** keepBad: also cut clips for no-reps, so bad reps can be reviewed later. */
+  constructor({ bufferMs = 12000, keepBad = false } = {}) {
     this.bufferMs = bufferMs;
+    this.keepBad = keepBad;
     this.frames = [];
     this.pending = null;
     this.last = null;
   }
 
-  /** Call for every counter event; good reps become pending clips. */
+  /** Call for every counter event; reps become pending clips. */
   onEvent(ev, t) {
-    if (ev.type === 'rep') {
+    if (ev.type === 'rep' || (this.keepBad && ev.type === 'no-rep')) {
       if (this.pending) this.finish(t);
       this.pending = { rep: ev.rep };
     } else if (ev.type === 'set-end' && this.pending) {
@@ -74,7 +76,9 @@ export class RepRecorder {
     while (this.frames.length && t - this.frames[0].t > this.bufferMs) this.frames.shift();
     const p = this.pending;
     if (!p) return null;
-    const done = phase === 'hang' || phase === 'off' || (phase === 'up' && currentRep !== p.rep) || t - p.rep.topAt > 5000;
+    const idle = phase === 'hang' || phase === 'off' || phase === 'ready';
+    const nextRep = (phase === 'up' || phase === 'out') && currentRep !== p.rep;
+    const done = idle || nextRep || t - p.rep.topAt > 5000;
     return done ? this.finish(t) : null;
   }
 
@@ -85,6 +89,10 @@ export class RepRecorder {
     const frames = this.frames.filter((f) => f.t >= start && f.t <= endT).map((f) => ({ t: Math.round(f.t - start), p: f.p, w: f.w }));
     if (frames.length < 3) return null;
     this.last = {
+      quality: rep.quality,
+      faults: rep.faults ?? [],
+      flagged: !!rep.flagged,
+      counted: rep.counted ?? true,
       speed: rep.speed,
       concentricMs: Math.round(rep.concentricMs),
       topMs: Math.round(rep.topAt - start),
@@ -92,6 +100,8 @@ export class RepRecorder {
       recordedAt: Date.now(),
       frames,
     };
+    // Link back to the live rep (not saved with the clip).
+    Object.defineProperty(this.last, 'rep', { value: rep, enumerable: false });
     return this.last;
   }
 }
@@ -110,20 +120,41 @@ export function frameAt(clip, ms) {
   return f[lo];
 }
 
+const seen = (p) => p && (p.visibility ?? 1) >= 0.5;
+const ANCHORS = {
+  wrists: [LM.LEFT_WRIST, LM.RIGHT_WRIST],
+  ankles: [LM.LEFT_ANKLE, LM.RIGHT_ANKLE],
+  hips: [LM.LEFT_HIP, LM.RIGHT_HIP],
+  shoulders: [LM.LEFT_SHOULDER, LM.RIGHT_SHOULDER],
+};
+
 const wristAnchor = (lm) => {
   const a = lm[LM.LEFT_WRIST], b = lm[LM.RIGHT_WRIST];
-  if (!a || !b || (a.visibility ?? 1) < 0.5 || (b.visibility ?? 1) < 0.5) return null;
+  if (!seen(a) || !seen(b)) return null;
   const span = Math.hypot(a.x - b.x, a.y - b.y);
   return span > 0.01 ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span } : null;
 };
 
+/** Anchor point plus a size reference (torso length) – works from the side too. */
+function bodyAnchor(lm, which) {
+  const pts = (ANCHORS[which] ?? ANCHORS.hips).map((i) => lm[i]).filter(seen);
+  const torso = [[LM.LEFT_SHOULDER, LM.LEFT_HIP], [LM.RIGHT_SHOULDER, LM.RIGHT_HIP]]
+    .filter(([s, h]) => seen(lm[s]) && seen(lm[h]))
+    .map(([s, h]) => Math.hypot(lm[s].x - lm[h].x, lm[s].y - lm[h].y));
+  if (!pts.length || !torso.length) return null;
+  const span = Math.max(...torso);
+  if (span < 0.01) return null;
+  return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length, span };
+}
+
 /**
- * Moves/scales a ghost pose so its hands sit on the user's hands (both hold the
- * same bar), so the ghost is drawn right over the user at their size.
+ * Moves/scales a ghost pose onto the user: for pull-ups both hold the same bar
+ * (hands on hands); otherwise feet on feet, hands on hands etc. per exercise.
  */
-export function alignGhost(ghostLm, ghostRef, userLm) {
-  const from = wristAnchor(ghostRef);
-  const to = wristAnchor(userLm);
+export function alignGhost(ghostLm, ghostRef, userLm, anchor = 'wrists') {
+  const viaWrists = anchor === 'wrists' && wristAnchor(ghostRef) && wristAnchor(userLm) && wristAnchor(userLm).span > 0.05;
+  const from = viaWrists ? wristAnchor(ghostRef) : bodyAnchor(ghostRef, anchor);
+  const to = viaWrists ? wristAnchor(userLm) : bodyAnchor(userLm, anchor);
   if (!from || !to) return null;
   const s = to.span / from.span;
   return ghostLm.map((p) => p && { ...p, x: to.x + (p.x - from.x) * s, y: to.y + (p.y - from.y) * s });
@@ -131,5 +162,6 @@ export function alignGhost(ghostLm, ghostRef, userLm) {
 
 /** Is the new clip a better "best rep" than the current ghost? */
 export function isBetterGhost(clip, ghost) {
-  return !!clip && (!ghost || clip.speed > ghost.speed);
+  if (!clip || clip.flagged || clip.counted === false || (clip.quality ?? 100) < 90) return false;
+  return !ghost || clip.speed > ghost.speed;
 }

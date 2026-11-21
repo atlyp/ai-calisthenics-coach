@@ -157,13 +157,13 @@ export function gapAdvice(skipping) {
   return `Not trained yet: ${skipping.map((m) => MUSCLES[m].label.toLowerCase()).join(', ')}. Try adding ${ideas.slice(0, 3).join(', ')}.`;
 }
 
-/** Heat (0..1) to a colour ramp: cold slate -> blue -> amber -> red. Returns [r,g,b] 0..1. */
+/** Heat (0..1) to a colour ramp: cold slate -> yellow -> orange -> red. Returns [r,g,b] 0..1. */
 export function heatColor(h) {
   const stops = [
-    [0, [0.2, 0.24, 0.3]],
-    [0.25, [0.22, 0.45, 0.75]],
-    [0.55, [1.0, 0.76, 0.3]],
-    [1, [1.0, 0.27, 0.27]],
+    [0, [0.24, 0.28, 0.34]],
+    [0.35, [0.98, 0.8, 0.32]],
+    [0.7, [1.0, 0.52, 0.18]],
+    [1, [1.0, 0.22, 0.22]],
   ];
   const x = clamp01(h);
   for (let i = 1; i < stops.length; i++) {

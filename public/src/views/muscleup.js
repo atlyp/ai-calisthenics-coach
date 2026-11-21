@@ -30,7 +30,12 @@ function checkField(label, checked, onChange) {
 export function renderMuscleUp(root, store) {
   const draw = () => {
     const profile = store.profile;
-    const p = predictMuscleUp(profile, store.sessions(), isoDate());
+    // Dips tracked with the camera count too (best set in the last 4 weeks).
+    const cutoff = isoDate(Date.now() - 28 * 86400000);
+    const dipSets = store.sessions('dip').filter((s) => s.date >= cutoff).flatMap((s) => s.sets ?? []);
+    const trackedDips = dipSets.length ? Math.max(...dipSets.map((s) => s.reps)) : 0;
+    const merged = trackedDips > (profile.maxDips ?? -1) ? { ...profile, maxDips: trackedDips } : profile;
+    const p = predictMuscleUp(merged, store.sessions(), isoDate());
     const set = (k) => (v) => {
       store.setProfile({ [k]: v });
       draw();

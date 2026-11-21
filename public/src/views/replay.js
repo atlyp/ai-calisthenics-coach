@@ -8,7 +8,7 @@ const JOINTS = [...new Set(SKELETON.flat()), LM.NOSE];
  * Mounts a replay into `container`. Returns a controller:
  *   { setSpeed(x), toggle(), seek(fraction), dispose(), get playing, get time }
  */
-export async function mountReplay(container, clip, { onTime } = {}) {
+export async function mountReplay(container, clip, { onTime, showBar = true } = {}) {
   const THREE = await import('three');
   const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
 
@@ -46,7 +46,7 @@ export async function mountReplay(container, clip, { onTime } = {}) {
   );
   bar.rotation.z = Math.PI / 2;
   bar.position.set((w0[LM.LEFT_WRIST].x + w0[LM.RIGHT_WRIST].x) / 2, barY, (w0[LM.LEFT_WRIST].z + w0[LM.RIGHT_WRIST].z) / 2);
-  scene.add(bar);
+  if (showBar) scene.add(bar);
 
   const boneMat = new THREE.MeshStandardMaterial({ color: 0x3ee6a8, roughness: 0.5 });
   const jointMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });

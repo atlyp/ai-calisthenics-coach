@@ -27,16 +27,16 @@ export function renderPlan(root, workout) {
   const sugg = workout.state.suggestion;
   const tomorrow = workout.nextWorkout(1);
 
-  const today = el('section', {}, el('h3', {}, 'Today'));
+  const today = el('section', {}, el('h3', {}, `Today: ${workout.ex?.name ?? ''}`));
   if (!sets.length) {
-    today.append(el('div', { class: 'card' }, el('strong', {}, 'No sets yet'), el('p', {}, 'Hang from the bar and start pulling. Sets are saved automatically.')));
+    today.append(el('div', { class: 'card' }, el('strong', {}, `No ${workout.ex?.name.toLowerCase() ?? ''} sets yet`), el('p', {}, `${workout.ex?.setup ?? ''} Sets are saved automatically.`)));
   } else {
     const total = sets.reduce((s, x) => s + x.reps, 0);
     today.append(
       el(
         'div',
         { class: 'card' },
-        el('strong', {}, `${total} pull-ups in ${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`),
+        el('strong', {}, `${total} ${workout.ex?.plural ?? 'reps'} in ${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`),
         pills(sets.map((s, i) => `Set ${i + 1}: ${s.reps}${s.noReps ? ` (+${s.noReps}✗)` : ''} · −${Math.round((s.maxLoss ?? 0) * 100)}%`)),
         el('p', {}, 'The % is how much your slowest rep slowed down vs. your fastest.'),
       ),

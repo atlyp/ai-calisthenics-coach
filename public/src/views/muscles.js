@@ -1,11 +1,11 @@
-// "Muscles" sheet: 3D heat map over a period, what you're skipping, and a
-// shareable image.
-import { MUSCLES, periodHeat, gapAdvice, heatColor } from '../muscles.js';
+// "Muscles" sheet: anatomical heat map (front + back) over a period, what
+// you're skipping, and a shareable image.
+import { MUSCLES, periodHeat, gapAdvice, heatCss } from '../muscles.js';
 import { el } from './plan.js';
 import { isoDate } from '../storage.js';
+import { mountAnatomy } from './anatomy.js';
 
 const PERIODS = { today: [1, 'Today'], week: [7, 'This week'], month: [28, 'Last 4 weeks'] };
-const css = (h) => `rgb(${heatColor(h).map((v) => Math.round(v * 255)).join(',')})`;
 
 export class MusclesSheet {
   constructor(root, store) {
@@ -35,27 +35,23 @@ export class MusclesSheet {
         return b;
       }),
     );
-    const faceRow = el('div', { class: 'pill-row' });
-    for (const side of ['front', 'back']) {
-      const b = el('button', {}, side === 'front' ? 'Front' : 'Back');
-      b.addEventListener('click', () => this.view?.face(side));
-      faceRow.append(b);
-    }
+    this.picked = el('p', { class: 'picked muted' }, 'Tap a muscle to see how much it worked.');
     const share = el('button', { class: 'primary' }, 'Share image');
     share.addEventListener('click', () => this.share().catch((e) => console.error(e)));
-    faceRow.append(share);
 
     this.listBox = el('div');
     this.root.replaceChildren(
       tabs,
       viewBox,
+      this.picked,
       el('div', { class: 'legend' }, el('span', {}, 'Rested'), el('i'), el('span', {}, 'Worked hard')),
-      faceRow,
+      el('div', { class: 'pill-row' }, share),
       this.listBox,
     );
-    const { mountBodyView } = await import('./body.js');
-    this.view = await mountBodyView(viewBox, { heat: this.data().heat });
-    this.view.face('back');
+    this.view = mountAnatomy(viewBox, { heat: this.data().heat });
+    this.view.onPick((m, h) => {
+      this.picked.textContent = `${MUSCLES[m]?.label ?? m}: ${Math.round(h * 100)}% of a full week's work`;
+    });
     this.refresh();
   }
 
@@ -67,7 +63,7 @@ export class MusclesSheet {
         'div',
         { class: 'bar-row' },
         el('span', {}, MUSCLES[m].label),
-        el('span', { class: 'bar' }, el('i', { style: `width:${Math.round(d.heat[m] * 100)}%;background:${css(d.heat[m])}` })),
+        el('span', { class: 'bar' }, el('i', { style: `width:${Math.round(d.heat[m] * 100)}%;background:${heatCss(d.heat[m])}` })),
         el('span', { class: 'muted' }, `${Math.round(d.heat[m] * 100)}%`),
       ),
     );
@@ -77,11 +73,11 @@ export class MusclesSheet {
       rows.length ? el('div', { class: 'card' }, rows) : el('div', { class: 'card' }, el('p', {}, 'No training logged in this period yet.')),
       advice ? el('h3', {}, 'Skipping') : null,
       advice ? el('div', { class: 'card' }, el('p', {}, advice)) : null,
-      el('p', { class: 'muted small' }, '100% = a full week of hard work for that muscle (scaled to the period).'),
+      el('p', { class: 'muted small' }, "100% = a full week of hard work for that muscle (scaled to the period). Reps with bad form give less credit to the muscles the fault takes off."),
     );
   }
 
-  /** Composes a 1080×1350 image (body + top muscles) and shares or downloads it. */
+  /** Composes a 1080×1350 image (front + back + top muscles) and shares or downloads it. */
   async share() {
     const d = this.data();
     const c = document.createElement('canvas');
@@ -96,17 +92,17 @@ export class MusclesSheet {
     g.fillStyle = '#9aa4b2';
     g.font = '40px system-ui, sans-serif';
     g.fillText(PERIODS[this.period][1], 70, 180);
-    const src = this.view.canvas;
-    const h = 860, w = (src.width / src.height) * h;
-    g.drawImage(src, (c.width - w) / 2, 210, w, h);
+    const imgs = await this.view.images();
+    const h = 880, w = (h * 200) / 440;
+    imgs.forEach((img, i) => g.drawImage(img, c.width / 2 - w - 20 + i * (w + 40), 210, w, h));
     g.font = '600 40px system-ui, sans-serif';
     d.top.slice(0, 3).forEach((m, i) => {
-      g.fillStyle = css(d.heat[m]);
-      g.fillText(`${MUSCLES[m].label} ${Math.round(d.heat[m] * 100)}%`, 70, 1140 + i * 56);
+      g.fillStyle = heatCss(d.heat[m]);
+      g.fillText(`${MUSCLES[m].label} ${Math.round(d.heat[m] * 100)}%`, 70, 1160 + i * 56);
     });
     g.fillStyle = '#3ee6a8';
     g.font = '600 34px system-ui, sans-serif';
-    g.fillText('AI Calisthenics Coach', 70, 1305);
+    g.fillText('AI Calisthenics Coach', 70, 1320);
 
     const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
     const file = new File([blob], 'muscle-heat-map.png', { type: 'image/png' });
