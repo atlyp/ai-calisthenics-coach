@@ -60,7 +60,10 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'coach-smoke-'));
 const browser = spawn(
   browserPath,
   [
-    '--headless=new',
+    // SMOKE_HEADED=1 opens a visible window so you can watch the test.
+    ...(process.env.SMOKE_HEADED ? ['--window-size=430,932'] : ['--headless=new']),
+    // Silent unless SMOKE_SOUND=1 (the coach talks).
+    ...(process.env.SMOKE_SOUND ? [] : ['--mute-audio']),
     `--remote-debugging-port=${DEBUG_PORT}`,
     `--user-data-dir=${profile}`,
     '--use-fake-ui-for-media-stream',

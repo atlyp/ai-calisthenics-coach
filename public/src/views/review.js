@@ -11,8 +11,8 @@ import { el } from './plan.js';
 const qClass = (q) => (q >= 85 ? 'good' : q >= 65 ? 'warn' : 'bad');
 
 function repChip(r, i, ex, onShow) {
-  const mark = !r.c ? '✗' : Object.values(r.n ?? {}).some((v) => v >= 1) ? '⚑' : '';
-  const chip = el('button', { class: `rep-chip ${qClass(r.q)}${r.c ? '' : ' rejected'}`, type: 'button', title: `Rep ${i + 1}` }, `${mark}${r.q}`);
+  const mark = r.c && Object.values(r.n ?? {}).some((v) => v >= 1) ? '⚑' : '';
+  const chip = el('button', { class: `rep-chip ${qClass(r.q)}${r.c ? '' : ' rejected'}`, type: 'button', title: `Rep ${i + 1}` }, `${mark}${r.q}%`);
   chip.addEventListener('click', () => onShow(r, i));
   return chip;
 }
@@ -106,15 +106,16 @@ export function renderReview(root, { store, exercise, clips = [], onReplay, onSw
             'p',
             {},
             [
-              set.quality !== undefined ? `Quality ${set.quality}%` : null,
-              set.flagged ? `${set.flagged} flagged` : null,
+              set.quality !== undefined ? `Form score ${set.quality}%` : null,
+              set.flagged ? `${set.flagged} counted with a form issue` : null,
               set.noReps ? `${set.noReps} didn't count` : null,
-              set.mode ? (set.mode === 'all' ? 'count-all mode' : 'strict mode') : null,
             ]
               .filter(Boolean)
               .join(' · '),
           ),
+          log.length && ex.kind !== 'hold' ? el('p', { class: 'small-left muted' }, 'Each box is one rep and its form score. Tap one to see what to fix.') : null,
           log.length && ex.kind !== 'hold' ? el('div', { class: 'rep-chips' }, log.map((r, i) => repChip(r, i, ex, show))) : null,
+          log.length && ex.kind !== 'hold' && log.some((r) => !r.c || r.q < 85) ? el('p', { class: 'small-left muted' }, '⚑ counted, with a form issue · crossed out = didn\'t count') : null,
           log.length && ex.kind === 'hold' ? holdStrip(log) : null,
           detail,
           el('p', { class: 'small-left muted' }, '% engaged per muscle on this set (bad form lowers it):'),

@@ -156,6 +156,14 @@ export class Workout {
     }
     this.store.addSet(this.date, set, this.exercise);
     st.lastSet = set;
+    if (this.guided) {
+      // A guided workout decides rest and what's next.
+      st.rest = null;
+      const unit = this.ex.kind === 'hold' ? 'second' : 'rep';
+      const n = `${set.reps} ${set.reps === 1 ? unit : `${unit}s`}`;
+      const q = set.quality !== undefined ? ` · quality ${set.quality}%` : '';
+      return { say: coachLine({ type: 'set-end', reps: set.reps, noReps: set.noReps }, { style: this.style, rng: this.rng, hold: unit === 'second' })?.say ?? '', show: `Set done: ${n}${q}`, tone: 'info' };
+    }
     const next = nextSet(this.todaySets());
     st.suggestion = next;
     const hold = this.ex.kind === 'hold';

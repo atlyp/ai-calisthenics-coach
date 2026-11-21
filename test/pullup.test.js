@@ -59,3 +59,16 @@ test('frames with no person are ignored', () => {
   const ev = run(c, [...onBar(ramp([170, 100])), ...Array(20).fill({ visible: false }), ...onBar(ramp([100, 60, 170]))]);
   assert.deepEqual(types(ev), ['set-start', 'rep']);
 });
+
+test('bending the arms without the body rising is not a failed rep', async () => {
+  const { PullUpCounter } = await import('../public/src/pullup.js');
+  const c = new PullUpCounter();
+  const frame = (elbowAngle, shoulderY) => ({ visible: true, onBar: true, elbowAngle, shoulderY, upperArm: 0.12, chinAboveBar: false });
+  const events = [];
+  let t = 0;
+  const feed = (a, y) => events.push(...c.update(frame(a, y), (t += 33)));
+  for (let i = 0; i < 10; i++) feed(170, 0.4);
+  for (let a = 170; a >= 80; a -= 5) feed(a, 0.4); // arms bend, shoulders stay put
+  for (let a = 80; a <= 170; a += 5) feed(a, 0.4);
+  assert.deepEqual(events.map((e) => e.type), ['set-start']);
+});

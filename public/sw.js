@@ -1,7 +1,7 @@
 // Service worker: makes the app work offline after one visit (gym Wi-Fi is
 // unreliable). App files are network-first so new deploys show up right away;
 // versioned CDN files (MediaPipe, the pose model, three.js) are cache-first.
-const CACHE = 'coach-v2';
+const CACHE = 'coach-v3';
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'storage.googleapis.com'];
 
 self.addEventListener('install', (event) => {

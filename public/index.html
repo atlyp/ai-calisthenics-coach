@@ -40,6 +40,14 @@
               <div id="live-body" class="live-body" hidden></div>
             </div>
           </div>
+          <div id="guide" class="guide" hidden>
+            <div class="guide-top"><small id="guide-title"></small><button id="guide-end" type="button">End</button></div>
+            <strong id="guide-step"></strong>
+            <span id="guide-dose"></span>
+            <small id="guide-note"></small>
+            <small id="guide-next" class="guide-next"></small>
+            <div class="guide-actions"><button id="guide-done" class="primary" type="button">Done</button><button id="guide-skip" type="button">Skip</button></div>
+          </div>
           <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
           <div id="rep-score" class="rep-score" hidden><b id="rep-score-q">100%</b><small id="rep-score-why"></small></div>
           <div id="rest" class="rest" hidden>
@@ -51,8 +59,8 @@
           <div class="hud-bottom">
             <div class="reps"><span id="rep-count">0</span><small id="rep-label">pull-ups</small></div>
             <div class="hud-mid">
-              <div id="quality" class="quality" aria-label="Rep quality"></div>
-              <div id="speed" class="speed" aria-label="Rep speed"></div>
+              <div class="strip"><small>Form</small><div id="quality" class="quality" aria-label="Form score per rep"></div></div>
+              <div class="strip"><small>Speed</small><div id="speed" class="speed" aria-label="Rep speed"></div></div>
             </div>
             <div id="depth" class="depth" hidden><i></i><b></b></div>
             <div id="sets" class="sets"></div>
@@ -65,6 +73,7 @@
           <button id="start" class="primary start">Start</button>
         </div>
         <div class="tiles">
+          <button id="programs-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM4 12h10v7H4zM17 12h3v7h-3"/></svg><span>Programs</span></button>
           <button id="review-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M17 16l2 2 4-4"/></svg><span>Review</span></button>
           <button id="plan-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Plan</span></button>
           <button id="muscles-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/></svg><span>Muscles</span></button>
@@ -83,6 +92,14 @@
         <button class="close" data-close aria-label="Close">✕</button>
       </header>
       <div id="exercise-body"></div>
+    </dialog>
+
+    <dialog id="programs" class="sheet">
+      <header>
+        <h2>Programs</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="programs-body"></div>
     </dialog>
 
     <dialog id="settings" class="sheet">

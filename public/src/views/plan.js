@@ -20,7 +20,31 @@ export function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-const pills = (items) => el('div', { class: 'pill-row' }, items.map((t) => el('span', { class: 'pill' }, String(t))));
+const unitWord = (workout, n) => (workout.ex?.kind === 'hold' ? (n === 1 ? 'second' : 'seconds') : n === 1 ? 'rep' : 'reps');
+
+/** "3 sets of 8 reps" or "8, 7 and 6 reps". */
+function planText(sets, workout) {
+  const same = sets.every((r) => r === sets[0]);
+  if (same) return `${sets.length} ${sets.length === 1 ? 'set' : 'sets'} of ${sets[0]} ${unitWord(workout, sets[0])}`;
+  return `${sets.length} sets: ${sets.slice(0, -1).join(', ')} and ${sets.at(-1)} ${unitWord(workout, 2)}`;
+}
+
+/** One set in plain words: "Set 1: 8 good reps" + what else happened. */
+function setRow(s, i, workout) {
+  const extra = [];
+  if (s.noReps) extra.push(`${s.noReps} didn't count (form)`);
+  if (s.flagged) extra.push(`${s.flagged} counted with a form issue`);
+  const slow = Math.round((s.maxLoss ?? 0) * 100);
+  if (slow >= 10) extra.push(`slowed down ${slow}% by the end`);
+  if (s.quality !== undefined) extra.push(`form score ${s.quality}%`);
+  return el(
+    'div',
+    { class: 'set-row' },
+    el('b', {}, `Set ${i + 1}`),
+    el('span', {}, `${s.reps} ${s.noReps || s.flagged ? 'good ' : ''}${unitWord(workout, s.reps)}`),
+    extra.length ? el('small', {}, extra.join(' · ')) : null,
+  );
+}
 
 export function renderPlan(root, workout) {
   const sets = workout.todaySets();
@@ -36,9 +60,8 @@ export function renderPlan(root, workout) {
       el(
         'div',
         { class: 'card' },
-        el('strong', {}, `${total} ${workout.ex?.plural ?? 'reps'} in ${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`),
-        pills(sets.map((s, i) => `Set ${i + 1}: ${s.reps}${s.noReps ? ` (+${s.noReps}✗)` : ''} · −${Math.round((s.maxLoss ?? 0) * 100)}%`)),
-        el('p', {}, 'The % is how much your slowest rep slowed down vs. your fastest.'),
+        el('strong', {}, `${total} ${unitWord(workout, total)} in ${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`),
+        el('div', { class: 'set-list' }, sets.map((s, i) => setRow(s, i, workout))),
       ),
     );
     if (sugg) {
@@ -46,7 +69,7 @@ export function renderPlan(root, workout) {
         el(
           'div',
           { class: 'card' },
-          el('strong', {}, sugg.done ? 'Done for today' : `Next set: ${sugg.targetReps} reps after ${formatRest(sugg.restSec)} rest`),
+          el('strong', {}, sugg.done ? 'Done for today' : `Next set: ${sugg.targetReps} ${unitWord(workout, sugg.targetReps)} after ${formatRest(sugg.restSec)} rest`),
           el('p', {}, sugg.note),
         ),
       );
@@ -61,7 +84,7 @@ export function renderPlan(root, workout) {
       'div',
       { class: 'card' },
       el('strong', {}, KIND_TITLES[tomorrow.kind] ?? tomorrow.kind),
-      tomorrow.sets.length ? pills(tomorrow.sets.map((r, i) => `Set ${i + 1}: ${r}`)) : null,
+      tomorrow.sets.length ? el('p', { class: 'plain' }, planText(tomorrow.sets, workout)) : null,
       el('p', {}, tomorrow.note),
     ),
   );

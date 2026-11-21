@@ -16,6 +16,11 @@ import { liveHeat, MUSCLES } from './muscles.js';
 import { getExercise } from './exercises.js';
 import { ExerciseTracker, MODES } from './tracker.js';
 import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './recorder.js';
+import { GuidedSession } from './runner.js';
+import { stepLabel, stepDose, PROGRAMS_BY_ID } from './programs.js';
+import { renderPrograms } from './views/programs.js';
+import { isoDate } from './storage.js';
+import { sayRest } from './workout.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -343,10 +348,9 @@ function renderDepth() {
 
 function renderSets() {
   const sets = state.workout.todaySets();
-  const unit = state.ex.kind === 'hold' ? 's' : '';
-  setsEl.textContent = sets.length
-    ? `Today: ${sets.map((s) => `${s.reps}${unit}${s.noReps ? `(+${s.noReps}✗)` : ''}${s.flagged ? `(${s.flagged}⚑)` : ''}`).join(' · ')}`
-    : '';
+  const total = sets.reduce((a, s) => a + s.reps, 0);
+  const unit = state.ex.kind === 'hold' ? 'sec' : total === 1 ? 'rep' : 'reps';
+  setsEl.textContent = sets.length ? `Today: ${sets.length} ${sets.length === 1 ? 'set' : 'sets'} · ${total} ${unit}` : '';
 }
 
 /** Average muscle engagement of this set's counted reps (dims fault-hit muscles). */
@@ -365,10 +369,13 @@ function setSummary() {
   const q = Math.round(reps.reduce((a, r) => a + r.quality, 0) / reps.length);
   const flagged = reps.filter((r) => r.flagged).length;
   const eng = Object.entries(setEngagementLive() ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
-  const unit = state.ex.kind === 'hold' ? 'form' : 'quality';
+  const rejected = reps.length - counted.length;
+  const unit = state.ex.kind === 'hold' ? 'seconds' : 'reps';
   return [
-    `${unit} ${q}%${flagged ? ` · ${flagged} flagged` : ''}${reps.length > counted.length ? ` · ${reps.length - counted.length} didn't count` : ''}`,
-    eng.map(([m, v]) => `${MUSCLES[m]?.label ?? m} ${Math.round(v * 100)}%`).join(' · '),
+    `Form score ${q}%`,
+    flagged ? `${flagged} ${unit} counted with a form issue` : null,
+    rejected ? `${rejected} ${unit} didn't count` : null,
+    eng.length ? `Worked: ${eng.map(([m, v]) => `${MUSCLES[m]?.label ?? m} ${Math.round(v * 100)}%`).join(', ')}` : null,
   ]
     .filter(Boolean)
     .join('\n');
@@ -380,7 +387,10 @@ function renderRest() {
   restEl.hidden = !resting;
   if (resting) {
     restTimeEl.textContent = formatRest(left);
-    restNextEl.textContent = `Next: ${state.workout.state.rest.targetReps} ${state.ex.kind === 'hold' ? 'seconds' : 'reps'}`;
+    const g = state.guided;
+    restNextEl.textContent = g && !g.finished
+      ? `Next: ${stepLabel(g.step)} · set ${g.setIndex + 1}/${g.step.sets}`
+      : `Next: ${state.workout.state.rest.targetReps} ${state.ex.kind === 'hold' ? 'seconds' : 'reps'}`;
   }
   speak(state.workout.tick());
 }
@@ -450,9 +460,148 @@ function handleEvent(ev, now) {
     case 'set-end':
       renderSets();
       restSummaryEl.textContent = setSummary();
+      if (state.guided && ev.reps + (ev.noReps ?? 0) > 0) guidedSetDone(ev);
       break;
   }
 }
+
+// ---- Guided workouts (programs, Gym Anywhere) ----------------------------------------
+
+const guideEl = $('guide');
+
+function startGuided(session) {
+  state.guided = session;
+  state.workout.guided = true;
+  guideEl.hidden = false;
+  $('guide-skip').hidden = false;
+  enterStep(true);
+  renderGuide();
+}
+
+function endGuided() {
+  state.guided = null;
+  state.workout.guided = false;
+  state.workout.state.rest = null;
+  guideEl.hidden = true;
+}
+
+/** Point the camera counter at the current step and announce it. */
+function enterStep(first = false) {
+  const g = state.guided;
+  if (!g || g.finished) return;
+  const step = g.step;
+  if (g.tracked && step.ex !== state.ex.id) selectExercise(step.ex);
+  state.workout.state.suggestion = typeof step.reps === 'number' ? { done: false, targetReps: step.reps, restSec: step.rest } : null;
+  const dose = stepDose(step).replace('×', 'sets of').replace(/ s$/, ' seconds');
+  speak({ say: `${first ? "Let's go. " : 'Next up: '}${stepLabel(step)}, ${dose}.`, show: null });
+}
+
+function guidedSetDone(ev) {
+  const g = state.guided;
+  if (!g || g.finished) return;
+  const log = ev.log ?? [];
+  const quality = log.length ? Math.round(log.reduce((a, r) => a + r.q, 0) / log.length) : null;
+  const wasStep = g.stepIndex;
+  afterGuidedSet(g.completeSet({ reps: ev.reps, quality }), wasStep);
+}
+
+function afterGuidedSet(r, wasStep) {
+  const g = state.guided;
+  if (r.regress) {
+    const easier = getExercise(r.regress);
+    selectExercise(easier.id);
+    speak({ say: `Your form is slipping. Let's switch to ${easier.plural} so every rep counts.`, show: `Switched to ${easier.name}: form was breaking down`, tone: 'warn' });
+  }
+  if (r.type === 'finished') return finishGuided();
+  const rest = g.restLeft();
+  if (rest) {
+    const next = g.step;
+    state.workout.state.rest = { until: g.rest.until, targetReps: next.reps, announced: false };
+    const what = r.type === 'next-exercise' ? `Next: ${stepLabel(next)}.` : `Then set ${g.setIndex + 1} of ${next.sets}.`;
+    if (!r.regress) state.voice.say(`Rest ${sayRest(rest)}. ${what}`);
+  }
+  if (g.stepIndex !== wasStep) enterStep();
+  renderGuide();
+}
+
+function finishGuided() {
+  const g = state.guided;
+  const sum = g.summary();
+  if (g.source?.program && !simMode) {
+    store.data.programHistory = [...(store.data.programHistory ?? []), { program: g.source.program, day: g.source.day, date: isoDate() }];
+    store.save();
+  }
+  const q = sum.quality !== null ? `, ${sum.quality} percent quality` : '';
+  speak({ say: `Workout complete! ${sum.sets} sets in ${sum.minutes} minutes${q}. Great work.`, show: 'Workout complete!', tone: 'good' });
+  $('guide-title').textContent = 'Workout complete';
+  $('guide-step').textContent = g.title;
+  $('guide-dose').textContent = `${sum.sets} sets · ${sum.minutes} min${sum.quality !== null ? ` · quality ${sum.quality}%` : ''}`;
+  $('guide-note').textContent = sum.swaps.length ? `Switched: ${sum.swaps.map((x) => `${getExercise(x.from).name} → ${getExercise(x.to).name}`).join(', ')}` : '';
+  $('guide-next').textContent = '';
+  $('guide-done').textContent = 'Close';
+  $('guide-skip').hidden = true;
+}
+
+function renderGuide() {
+  const g = state.guided;
+  if (!g || g.finished) return;
+  const step = g.step;
+  $('guide-title').textContent = `${g.title} · ${g.stepIndex + 1}/${g.steps.length}`;
+  $('guide-step').textContent = stepLabel(step);
+  const reps = typeof step.reps === 'number' ? (step.hold ? `${step.reps} s` : `${step.reps} reps`) : step.reps;
+  $('guide-dose').textContent = `Set ${g.setIndex + 1} of ${step.sets} · ${reps}${g.tracked ? ' · camera counting' : ''}`;
+  $('guide-note').textContent = step.cue ?? step.note ?? '';
+  const nxt = g.nextStep;
+  $('guide-next').textContent = nxt ? `Next: ${stepLabel(nxt)} ${stepDose(nxt)}` : 'Last exercise';
+  $('guide-done').textContent = g.tracked ? 'Set done' : 'Done';
+}
+
+$('guide-done').addEventListener('click', () => {
+  const g = state.guided;
+  if (!g) return;
+  state.voice.unlock();
+  if (g.finished) return endGuided();
+  if (g.tracked && state.tracker.inSet) {
+    // Close the camera's open set: it's saved like any other.
+    for (const ev of state.tracker.translate({ type: 'set-end' })) handleEvent(ev, performance.now());
+    state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode });
+    return;
+  }
+  const wasStep = g.stepIndex;
+  afterGuidedSet(g.completeSet({ reps: g.target }), wasStep);
+});
+
+$('guide-skip').addEventListener('click', () => {
+  const g = state.guided;
+  if (!g || g.finished) return;
+  const wasStep = g.stepIndex;
+  afterGuidedSet(g.skipStep(), wasStep);
+});
+
+$('guide-end').addEventListener('click', () => {
+  if (state.guided && !state.guided.finished && !confirm('End this workout?')) return;
+  endGuided();
+});
+
+$('programs-btn').addEventListener('click', () => {
+  renderPrograms($('programs-body'), {
+    history: store.data.programHistory ?? [],
+    onStart: (program, day) => {
+      $('programs').close();
+      const d = program.days[day];
+      startGuided(new GuidedSession({ title: `${program.name} · ${d.name}`, steps: d.steps, source: { program: program.id, day } }));
+      if (!state.running) setStatus('Tap Start to turn on the camera.');
+    },
+  });
+  $('programs').showModal();
+});
+
+window.__coach.startProgram = (id, day = 0) => {
+  const program = PROGRAMS_BY_ID[id];
+  startGuided(new GuidedSession({ title: program.name, steps: program.days[day].steps, source: { program: id, day } }));
+};
+window.__coach.startGuided = (steps, title = 'Workout') => startGuided(new GuidedSession({ title, steps }));
+Object.defineProperty(window.__coach, 'guided', { get: () => state.guided });
 
 function highlight(faults, now) {
   const info = state.workout.info;

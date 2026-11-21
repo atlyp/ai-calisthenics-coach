@@ -3,7 +3,7 @@
 const KEY = 'calisthenics-coach.v1';
 
 export function emptyData() {
-  return { version: 1, sessions: [], profile: {}, ghosts: {} };
+  return { version: 1, sessions: [], profile: {}, ghosts: {}, programHistory: [] };
 }
 
 /** Local calendar date as YYYY-MM-DD. */

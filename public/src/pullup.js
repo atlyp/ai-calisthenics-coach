@@ -27,6 +27,7 @@ export const PULLUP_DEFAULTS = Object.freeze({
   kipHipAngle: 140, // shoulder-hip-knee angle below this counts as kipping (side view)
   smoothing: 0.5, // EMA alpha for the elbow angle
   offBarMs: 700, // hands below shoulders this long = set over
+  minRise: 0.3, // a failed pull must lift the shoulders this far (upper-arm lengths)
 });
 
 export const FAULTS = Object.freeze(['chin', 'partial', 'no-lockout', 'kipping']);
@@ -114,8 +115,14 @@ export class PullUpCounter {
           this.judge(events, [], t);
           this.phase = 'top';
         } else if (a >= rep.minAngle + o.reverseDeg) {
-          // Coming back down without getting over the bar.
-          if (rep.minAngle <= o.topAngle) this.judge(events, ['chin'], t);
+          // Coming back down without getting over the bar. Only a real attempt
+          // (the body rose toward the bar) is called out; bending the arms
+          // without moving the body is someone adjusting, not a failed rep.
+          const rise = rep.startShoulderY - rep.minShoulderY;
+          const rose = !Number.isFinite(rise) || !(rep.upperArm > 0) || rise >= o.minRise * rep.upperArm;
+          if (!rose) {
+            // ignore silently
+          } else if (rep.minAngle <= o.topAngle) this.judge(events, ['chin'], t);
           else if (rep.minAngle <= o.bottomAngle - o.partialMinDrop) this.judge(events, ['partial'], t);
           // else: tiny movement (adjusting grip) — ignore silently.
           this.phase = 'down';
