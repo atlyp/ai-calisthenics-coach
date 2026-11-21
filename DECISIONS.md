@@ -1,0 +1,16 @@
+# Gym Anywhere: decisions
+
+Choices made while building Gym Anywhere without being able to ask, and why.
+
+1. **Serverless functions in `/api` on Vercel.** The app is already a static site on Vercel, so `/api/scan-space` and `/api/build-workout` are Vercel Node functions next to `public/`. The key is read from `ANTHROPIC_API_KEY` on the server only. `vercel.json` no longer skips `npm install`, so the functions get their dependencies.
+2. **Official SDK + Zod structured outputs.** Calls use `@anthropic-ai/sdk` `messages.parse` with `output_config.format` built from Zod schemas that match the spec's JSON shapes exactly. The model must return schema-valid JSON, and the result is validated again on our side. If parsing or validation fails, the call is retried once, then a friendly error is returned.
+3. **Model:** `claude-opus-5-5` (current, vision-capable), kept in one constant (`MODEL` in `api/_lib/gym.js`). Effort is set to `low` because these are quick, well-specified tasks. That keeps them fast and cheap.
+4. **No server-side refusal fallback.** A `refusal` stop reason is handled with a friendly "try a different photo" message instead of routing to a second model. This keeps the endpoint simple. It could be added later with the `fallbacks` request parameter.
+5. **`rep_counter_supported` is decided by the app, not the model.** The model is told which exercises the camera can count. The server then sets the flag itself by matching exercise names (`public/src/gym/match.js`) and adds `exercise_id`, so the workout screen can hand off to the right counter. The model can't promise tracking that doesn't exist.
+6. **Equipment check.** Exercises whose `equipment` isn't on the confirmed list (or the floor / bodyweight) are dropped. If nothing is left, the call is retried once, then returns an error.
+7. **Floor always counts.** The scan always includes "open floor" (unless the floor or grass is already listed). An empty equipment list still gets a floor workout, so the result is never empty.
+8. **Photos are never stored.** The browser shrinks the photo to at most 1568 px on the longest side, as a JPEG (quality 0.85). It sends the photo in the request body and drops it from memory after the scan. The server doesn't save or log it, and errors are logged only as an error code.
+9. **Blurry / dark photo check happens in the browser** (average brightness plus edge sharpness on a small copy) before anything is sent. A failing photo gets a "retake?" prompt, but the user can still use it.
+10. **Level is remembered in localStorage** (`gym.level`). Time isn't remembered, because it changes every session.
+11. **Workout runner reuses the existing guided session** (`runner.js`), the same one the Programs feature uses. Steps with `exercise_id` hand off to the camera counter. Everything else gets a Done button. The "Easier"/"Harder" toggles swap the displayed version. When it maps to a trackable exercise, they also swap the counter.
+12. **Tests use a fake Claude client** (no network, no key). Endpoint tests cover a park, a bedroom and an empty room, JSON retry, refusals, the empty-equipment fallback and the equipment check. Live calls need the real key, so the live end-to-end run is listed as pending in the report.
