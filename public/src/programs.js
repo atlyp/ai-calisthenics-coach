@@ -136,6 +136,7 @@ export const PROGRAMS = Object.freeze([
 export const PROGRAMS_BY_ID = Object.freeze(Object.fromEntries(PROGRAMS.map((p) => [p.id, p])));
 
 export function stepLabel(step) {
+  if (step.label) return step.label;
   if (step.manual) return step.manual;
   return getExercise(step.ex).name;
 }

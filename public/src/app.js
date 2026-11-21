@@ -19,6 +19,7 @@ import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './
 import { GuidedSession } from './runner.js';
 import { stepLabel, stepDose, PROGRAMS_BY_ID } from './programs.js';
 import { renderPrograms } from './views/programs.js';
+import { GymAnywhere } from './views/gym.js';
 import { isoDate } from './storage.js';
 import { sayRest } from './workout.js';
 
@@ -370,11 +371,11 @@ function setSummary() {
   const flagged = reps.filter((r) => r.flagged).length;
   const eng = Object.entries(setEngagementLive() ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const rejected = reps.length - counted.length;
-  const unit = state.ex.kind === 'hold' ? 'seconds' : 'reps';
+  const unit = (n) => (state.ex.kind === 'hold' ? (n === 1 ? 'second' : 'seconds') : n === 1 ? 'rep' : 'reps');
   return [
     `Form score ${q}%`,
-    flagged ? `${flagged} ${unit} counted with a form issue` : null,
-    rejected ? `${rejected} ${unit} didn't count` : null,
+    flagged ? `${flagged} ${unit(flagged)} counted with a form issue` : null,
+    rejected ? `${rejected} ${unit(rejected)} didn't count` : null,
     eng.length ? `Worked: ${eng.map(([m, v]) => `${MUSCLES[m]?.label ?? m} ${Math.round(v * 100)}%`).join(', ')}` : null,
   ]
     .filter(Boolean)
@@ -527,6 +528,7 @@ function afterGuidedSet(r, wasStep) {
 function finishGuided() {
   const g = state.guided;
   const sum = g.summary();
+  state.workout.state.rest = null;
   if (g.source?.program && !simMode) {
     store.data.programHistory = [...(store.data.programHistory ?? []), { program: g.source.program, day: g.source.day, date: isoDate() }];
     store.save();
@@ -595,6 +597,21 @@ $('programs-btn').addEventListener('click', () => {
   });
   $('programs').showModal();
 });
+
+const gymDialog = $('gym');
+const gym = new GymAnywhere($('gym-body'), {
+  beforeCamera: () => state.running && stop(), // one camera at a time on phones
+  onStart: (steps, title) => {
+    gymDialog.close();
+    startGuided(new GuidedSession({ title, steps }));
+    if (!state.running) setStatus('Tap Start to turn on the camera, then follow the workout.');
+  },
+});
+$('gym-btn').addEventListener('click', () => {
+  gymDialog.showModal();
+  gym.open();
+});
+gymDialog.addEventListener('close', () => gym.close());
 
 window.__coach.startProgram = (id, day = 0) => {
   const program = PROGRAMS_BY_ID[id];
