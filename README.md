@@ -1,6 +1,6 @@
 # AI Calisthenics Coach
 
-**A phone-camera personal trainer that runs in the browser.** Prop your phone up, hang from a bar, and it tracks your body, counts your pull-ups, calls out bad reps, coaches you out loud, races you against your best rep, maps the muscles you're training, and predicts the date of your first muscle-up.
+**A phone-camera personal trainer that runs in the browser.** Prop your phone up and it tracks your body through 35 exercises (pull-ups, push-ups, squats, lunges, glute bridges, hip thrusts, RDLs, dips, curls, presses, planks and more), scores every rep's form, coaches you out loud, maps the muscles you're training, guides you through full programs, and predicts the date of your first muscle-up.
 
 **Live:** https://calisthenics-coach-ebon.vercel.app · **Demo (no bar needed):** https://calisthenics-coach-ebon.vercel.app/?sim
 
@@ -17,6 +17,11 @@ Pose detection runs on-device with [MediaPipe Pose Landmarker](https://ai.google
 | 5 | **Ghost rep + 3D replay** | Your fastest rep becomes a see-through ghost that races you, anchored to your hands. Replay the last or best rep as a rotatable 3D skeleton at ¼×–1×. |
 | 6 | **Muscle heat map** | A 3D body lights up live during the set. Over today / this week / 4 weeks it shows what you've trained and what you're skipping, and makes a shareable image. |
 | 7 | **Muscle-up prediction** | Readiness from 12 pull-ups, 15 dips, explosive pull height and transition practice. Predicts a date from your fitted progress rate, with a range, and builds a plan around your weakest area. |
+| 9 | **Every exercise** | 35 exercises across pull, push, legs, glutes, core and holds. Each has its own posture check, depth/lockout rules and form checks (hip sag, knee cave, forward lean, swinging, elbow drift, arching, rushing the lowering…). |
+| 10 | **Rep quality + counting modes** | Every rep gets a 0–100% form score with the reason it lost points. *Strict*: bad reps don't count. *Count all*: they count but are flagged for review, and give less credit to the muscles the fault takes off (a shallow squat heats the glutes half as much). |
+| 11 | **Review** | Every set rep by rep: what went wrong, how to fix it, muscle credit lost, % engaged per muscle, 3D replay of any rep, and coach's notes (fix this first / switch to the easier version / ready for the harder one). |
+| 12 | **Programs** | 10 guided programs in Strict Calisthenics, Strict Bodybuilding, HYROX, Glutes & Legs and Beginner & Fat Loss. Set-by-set with rest timers; auto-switches to an easier version when form keeps breaking down. |
+| 13 | **Coach voice** | One voice picker for the app (most natural voices ranked first), speed, pitch, and a hype / calm / counts-only personality. |
 | 8 | **Polish** | Installable PWA that works offline after one visit, keeps the screen awake while training, has a first-run guide, data export/reset, and a demo mode. |
 
 ### Form checks
@@ -34,7 +39,7 @@ If your face isn't visible, the counter falls back to elbow angle. If your legs 
 
 ```bash
 npm start          # http://localhost:5173  (add ?sim for the virtual athlete, ?debug for live angles)
-npm test           # 86 unit tests (Node's built-in runner, no dependencies)
+npm test           # unit tests (Node's built-in runner, no dependencies)
 npm run smoke      # loads the real app in headless Chrome with a fake camera at phone size
 ```
 
