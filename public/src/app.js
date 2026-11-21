@@ -151,7 +151,7 @@ function selectExercise(id) {
   state.ghostRun = null;
   state.setReps = [];
   if (simMode && state.detector) state.detector = Object.assign(createSimDetector(simScript(ex)), { delegate: 'SIM' });
-  exerciseBtn.textContent = `${ex.name} ▾`;
+  $('exercise-name').textContent = ex.name;
   repLabelEl.textContent = ex.plural;
   depthEl.hidden = ex.kind !== 'reps';
   showReps(0, false);
@@ -604,6 +604,7 @@ async function run(startSource) {
     state.running = true;
     keepAwake(true);
     startBtn.textContent = 'Stop';
+    startBtn.classList.add('stop');
     flipBtn.disabled = !state.stream;
     requestAnimationFrame(loop);
   } catch (err) {
@@ -618,7 +619,8 @@ function stop() {
   keepAwake(false);
   stopSource();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  startBtn.textContent = 'Start camera';
+  startBtn.textContent = 'Start';
+  startBtn.classList.remove('stop');
   flipBtn.disabled = true;
   fpsEl.textContent = '';
   setStatus('Stopped.');
