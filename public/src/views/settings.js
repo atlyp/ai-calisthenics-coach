@@ -2,6 +2,7 @@
 // app), personality, ghost.
 import { MODES } from '../tracker.js';
 import { STYLES } from '../coach.js';
+import { NATURAL_VOICES } from '../natural-voice.js';
 import { el } from './plan.js';
 
 const isApple = () => /iPhone|iPad|Macintosh/.test(navigator.userAgent);
@@ -31,22 +32,35 @@ export function renderSettings(root, { settings, voice, onChange }) {
   voiceOn.disabled = !voice.supported;
   voiceOn.addEventListener('change', () => onChange({ voice: { enabled: voiceOn.checked } }));
 
+  // Natural voices (recorded with an AI voice model, play offline) first, then the phone's own voices.
   const select = el('select', { class: 'select', 'aria-label': 'Voice' });
   const fillVoices = () => {
-    const voices = voice.voices();
-    const chosen = voice.voice?.voiceURI;
-    select.replaceChildren(
-      ...voices.slice(0, 40).map((x, i) => {
-        const o = el('option', { value: x.voiceURI }, `${x.name}${i === 0 ? ' (best match)' : ''} · ${x.lang}`);
-        if (x.voiceURI === chosen) o.selected = true;
+    const natural = el('optgroup', { label: 'Natural voices (recommended)' },
+      ...Object.entries(NATURAL_VOICES).map(([id, nv]) => {
+        const o = el('option', { value: `natural:${id}` }, nv.label);
+        if (v.engine === 'natural' && v.natural === id) o.selected = true;
         return o;
       }),
     );
-    if (!voices.length) select.append(el('option', {}, voice.supported ? 'Loading voices…' : 'Voice not supported in this browser'));
+    const voices = voice.voices();
+    const chosen = voice.voice?.voiceURI;
+    const system = el('optgroup', { label: "Your phone's voices" },
+      ...voices.slice(0, 40).map((x, i) => {
+        const o = el('option', { value: `system:${x.voiceURI}` }, `${x.name}${i === 0 ? ' (best match)' : ''} · ${x.lang}`);
+        if (v.engine === 'system' && x.voiceURI === chosen) o.selected = true;
+        return o;
+      }),
+    );
+    if (!voices.length) system.append(el('option', { disabled: '' }, voice.systemSupported ? 'Loading voices…' : 'Not available in this browser'));
+    select.replaceChildren(natural, system);
   };
   fillVoices();
   globalThis.speechSynthesis?.addEventListener?.('voiceschanged', fillVoices, { once: true });
-  select.addEventListener('change', () => onChange({ voice: { voiceURI: select.value } }));
+  select.addEventListener('change', () => {
+    const [engine, ...rest] = select.value.split(':');
+    const id = rest.join(':');
+    onChange({ voice: engine === 'natural' ? { engine, natural: id } : { engine: 'system', voiceURI: id } });
+  });
 
   const slider = (label, key, min, max) => {
     const input = el('input', { type: 'range', min: String(min), max: String(max), step: '0.05', value: String(v[key]) });
@@ -74,13 +88,33 @@ export function renderSettings(root, { settings, voice, onChange }) {
       calm: 'Ready when you are. 1. 2. 3. Hips up. Set done. 8 reps.',
       minimal: '1. 2. 3. No rep. 8 reps.',
     };
-    voice.say(lines[style.value] ?? lines.calm, { force: true });
+    // Wait for the natural voice to finish downloading (first time only) so the test uses it.
+    const ready = voice.natural ? voice.natural.load() : Promise.resolve();
+    test.textContent = voice.natural && !voice.usingNatural ? 'Loading voice…' : 'Test voice';
+    testStatus.textContent = '';
+    ready.then(() => {
+      test.textContent = 'Test voice';
+      voice.say(lines[style.value] ?? lines.calm, { force: true });
+      // Show what actually played, so a silent phone can be diagnosed.
+      setTimeout(() => {
+        const n = voice.natural;
+        testStatus.textContent = !n
+          ? 'Playing with the phone voice.'
+          : n.lastError
+            ? `Natural voice couldn't play here (${n.lastError}), so the phone voice was used. Check your volume.`
+            : n.loaded
+              ? `Playing the natural voice (${n.useElement ? 'iPhone mode' : 'audio ' + (n.ctx?.state ?? 'off')}). Can't hear it? Turn the volume up.`
+              : 'Natural voice failed to download, so the phone voice was used.';
+      }, 1500);
+    });
   });
+  const testStatus = el('p', { class: 'small-left muted', role: 'status' });
 
+  const natTip = 'Natural voices are recorded with Kokoro, an open-source AI voice model. They download once (about 9 MB) and then work offline. Pitch only changes phone voices.' +
+    (isApple() ? ' On iPhone they follow the silent switch: flip it off to hear the coach.' : '');
   const tip = isApple()
-    ? 'Want a more natural voice? On iPhone go to Settings → Accessibility → Spoken Content → Voices → English, download an "Enhanced" or "Premium" voice (e.g. Ava or Zoe), then reopen this app and pick it here.'
-    : 'Want a more natural voice? On Android install "Speech Services by Google" and its high-quality voice data (Settings → Accessibility → Text-to-speech). On a computer, Edge has very natural "Online (Natural)" voices.';
-
+    ? 'Prefer a phone voice? For a better one, on iPhone go to Settings → Accessibility → Spoken Content → Voices → English, download an "Enhanced" or "Premium" voice (e.g. Ava or Zoe), then reopen this app and pick it here.'
+    : 'Prefer a phone voice? On Android install "Speech Services by Google" and its high-quality voice data (Settings → Accessibility → Text-to-speech). On a computer, Edge has very natural "Online (Natural)" voices.';
   // ---- Ghost
   const ghostOn = el('input', { type: 'checkbox' });
   ghostOn.checked = settings.ghostOn;
@@ -97,6 +131,8 @@ export function renderSettings(root, { settings, voice, onChange }) {
       slider('Speed', 'rate', 0.7, 1.4),
       slider('Pitch', 'pitch', 0.6, 1.4),
       test,
+      testStatus,
+      el('p', { class: 'small-left muted' }, natTip),
       el('p', { class: 'small-left muted' }, tip),
     ),
     el('h3', {}, 'Ghost rep'),

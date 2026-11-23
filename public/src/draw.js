@@ -29,6 +29,20 @@ export function drawPose(ctx, landmarks, { color = '#3ee6a8', jointColor = '#fff
   ctx.restore();
 }
 
+/** The bar the user marked ({y0, y1} = height at the left / right edge of the frame). */
+export function drawBar(ctx, bar, { color = 'rgba(255,255,255,0.7)' } = {}) {
+  const { width: w, height: h } = ctx.canvas;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(3, Math.min(w, h) / 160);
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, bar.y0 * h);
+  ctx.lineTo(w, bar.y1 * h);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Horizontal dashed guide line at normalized height y (e.g. the bar). */
 export function drawGuide(ctx, y, { color = 'rgba(255,255,255,0.6)' } = {}) {
   const { width: w, height: h } = ctx.canvas;

@@ -29,7 +29,12 @@ export function pullHeight(rep) {
   return Number.isFinite(rise) && rep.upperArm > 0 ? Math.max(0, rise / rep.upperArm) : 0;
 }
 
-const join = (...parts) => parts.filter(Boolean).join(' ');
+// Joins spoken sentences, ending each with a full stop so they don't run together.
+const join = (...parts) =>
+  parts
+    .filter(Boolean)
+    .map((p, i, a) => (i < a.length - 1 && !/[.!?,]$/.test(p) ? `${p}.` : p))
+    .join(' ');
 
 const pick = (arr, rng) => arr[Math.floor(rng() * arr.length) % arr.length];
 const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);

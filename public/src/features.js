@@ -19,12 +19,31 @@ const CHIN_EXTENSION = 1.0; // chin ≈ mouth + 1.0 × (mouth − nose)
 const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
 
 /**
+ * A bar marked on the camera view: its height (0 = top, 1 = bottom of the video
+ * frame) at the frame's left edge (y0, video x = 0) and right edge (y1, x = 1).
+ */
+export function barAt(bar, x) {
+  const t = Math.min(1, Math.max(0, x));
+  return bar.y0 + (bar.y1 - bar.y0) * t;
+}
+
+/** A valid saved bar, or null (= estimate it from the hands). */
+export function normalizeBar(bar) {
+  if (!bar || typeof bar !== 'object') return null;
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+  return ok(bar.y0) && ok(bar.y1) ? { y0: bar.y0, y1: bar.y1 } : null;
+}
+
+/**
  * @returns {{visible: false} | {
  *   visible: true, elbowAngle: number, onBar: boolean, wristY: number, shoulderY: number,
  *   upperArm: number, barY: number, chinY: number|null, chinAboveBar: boolean|null,
- *   legLength: number|null, hipAngle: number|null }}
+ *   legLength: number|null, hipAngle: number|null, barManual: boolean }}
+ *
+ * `bar` is the bar the user marked on the camera view (see barAt), or null to
+ * estimate it from the hands. Marking it makes the chin-over-bar check exact.
  */
-export function pullUpFeatures(lm) {
+export function pullUpFeatures(lm, { bar = null } = {}) {
   if (!lm) return { visible: false };
   const arms = ARMS.filter((ids) => ids.every((i) => isVisible(lm[i])));
   if (!arms.length) return { visible: false };
@@ -33,7 +52,7 @@ export function pullUpFeatures(lm) {
   const wristY = mean(arms.map(([, , w]) => lm[w].y));
   const shoulderY = mean(arms.map(([s]) => lm[s].y));
   const upperArm = mean(arms.map(([s, e]) => distance(lm[s], lm[e])));
-  const barY = mean(arms.map(([, e, w]) => lm[w].y + HAND_EXTENSION * (lm[w].y - lm[e].y)));
+  const handBarY = mean(arms.map(([, e, w]) => lm[w].y + HAND_EXTENSION * (lm[w].y - lm[e].y)));
 
   let chinY = null;
   const mouth = [lm[LM.MOUTH_LEFT], lm[LM.MOUTH_RIGHT]];
@@ -41,6 +60,9 @@ export function pullUpFeatures(lm) {
     const mouthY = (mouth[0].y + mouth[1].y) / 2;
     chinY = mouthY + CHIN_EXTENSION * (mouthY - lm[LM.NOSE].y);
   }
+  // A marked bar can be tilted (phone not level): read its height where the chin is.
+  const atX = isVisible(lm[LM.NOSE]) ? lm[LM.NOSE].x : mean(arms.map(([, , w]) => lm[w].x));
+  const barY = bar ? barAt(bar, atX) : handBarY;
 
   const legs = LEGS.filter((ids) => ids.every((i) => isVisible(lm[i])));
   const legLength = legs.length ? mean(legs.map(([, h, , a]) => distance(lm[h], lm[a]))) : null;
@@ -57,6 +79,7 @@ export function pullUpFeatures(lm) {
     barY,
     chinY,
     chinAboveBar: chinY === null ? null : chinY < barY,
+    barManual: !!bar,
     legLength,
     hipAngle,
   };

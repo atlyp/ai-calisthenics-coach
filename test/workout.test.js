@@ -27,7 +27,7 @@ test('a full set: reps, slowdown warning, save, rest, next target', () => {
   assert.equal(w.handle(rep(1, 1.0)).say, '1');
   assert.equal(w.handle(rep(2, 1.0)).say, '2');
   const warn = w.handle(rep(3, 0.75));
-  assert.match(warn.say, /^3 You're slowing down/);
+  assert.match(warn.say, /^3\. You're slowing down/);
   assert.equal(warn.tone, 'warn');
   assert.equal(w.state.speeds.length, 3);
   assert.ok(Math.abs(w.state.loss - 0.25) < 1e-9);

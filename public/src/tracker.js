@@ -45,9 +45,10 @@ export function scoreFor(ex, notes) {
 }
 
 export class ExerciseTracker {
-  constructor(exercise = 'pullup', { mode = 'strict' } = {}) {
+  constructor(exercise = 'pullup', { mode = 'strict', bar = null } = {}) {
     this.ex = typeof exercise === 'string' ? getExercise(exercise) : exercise;
     this.mode = mode;
+    this.bar = bar; // bar marked on the camera view ({y0, y1}) or null = estimate from the hands
     this.info = infoFor(this.ex);
     this.counter =
       this.ex.kind === 'pullup' ? new PullUpCounter() : this.ex.kind === 'hold' ? new HoldCounter(this.ex) : new RepCounter(this.ex);
@@ -83,7 +84,7 @@ export class ExerciseTracker {
   }
 
   update(landmarks, t) {
-    const f = this.ex.kind === 'pullup' ? pullUpFeatures(landmarks) : bodyFeatures(landmarks);
+    const f = this.ex.kind === 'pullup' ? pullUpFeatures(landmarks, { bar: this.bar }) : bodyFeatures(landmarks);
     this.features = f;
     const out = [];
     for (const ev of this.counter.update(f, t)) out.push(...this.translate(ev));

@@ -1,7 +1,7 @@
 // Service worker: makes the app work offline after one visit (gym Wi-Fi is
 // unreliable). App files are network-first so new deploys show up right away;
 // versioned CDN files (MediaPipe, the pose model, three.js) are cache-first.
-const CACHE = 'coach-v3';
+const CACHE = 'coach-v8';
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'storage.googleapis.com'];
 
 self.addEventListener('install', (event) => {
@@ -44,6 +44,8 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin === self.location.origin) event.respondWith(networkFirst(request));
+  // Natural-voice clip packs have the content hash in their name: download once, keep.
+  if (url.origin === self.location.origin && url.pathname.includes('/voices/') && url.pathname.endsWith('.bin')) event.respondWith(cacheFirst(request));
+  else if (url.origin === self.location.origin) event.respondWith(networkFirst(request));
   else if (CDN_HOSTS.includes(url.hostname)) event.respondWith(cacheFirst(request));
 });

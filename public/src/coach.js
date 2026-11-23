@@ -2,6 +2,8 @@
 // with voice choice, speed, pitch and a few coaching personalities, so it
 // sounds like a person and not a counter.
 import { LM } from './landmarks.js';
+import { NaturalVoice, NATURAL_VOICES, DEFAULT_NATURAL } from './natural-voice.js';
+import { phoneText } from './speech.js';
 
 export const FAULT_INFO = Object.freeze({
   chin: { say: "Chin didn't clear the bar", show: "Chin didn't clear the bar", joints: [LM.NOSE] },
@@ -127,22 +129,51 @@ export function rankVoices(voices, lang = 'en') {
   return [...(same.length ? same : voices)].sort((a, b) => voiceScore(b, lang) - voiceScore(a, lang));
 }
 
-export const VOICE_DEFAULTS = Object.freeze({ enabled: true, voiceURI: null, rate: 1, pitch: 1, style: 'hype' });
+// `engine`: 'natural' = pre-recorded human-sounding voice (natural-voice.js),
+// falling back to the system voice for anything not recorded; 'system' = the
+// phone's built-in speech voices only.
+export const VOICE_DEFAULTS = Object.freeze({ enabled: true, engine: 'natural', natural: DEFAULT_NATURAL, voiceURI: null, rate: 1, pitch: 1, style: 'hype' });
 
 export class VoiceCoach {
-  constructor({ synth = globalThis.speechSynthesis, Utterance = globalThis.SpeechSynthesisUtterance, settings = {}, now = () => Date.now() } = {}) {
+  constructor({
+    synth = globalThis.speechSynthesis,
+    Utterance = globalThis.SpeechSynthesisUtterance,
+    settings = {},
+    now = () => Date.now(),
+    makeNatural = (id) => new NaturalVoice({ id }),
+  } = {}) {
     this.synth = synth;
     this.Utterance = Utterance;
     this.now = now;
-    this.supported = !!(synth && Utterance);
+    this.makeNatural = makeNatural;
+    this.systemSupported = !!(synth && Utterance);
     this.settings = { ...VOICE_DEFAULTS, ...settings };
+    if (!NATURAL_VOICES[this.settings.natural]) this.settings.natural = DEFAULT_NATURAL;
+    this.natural = null;
+    this.setupNatural();
+    this.supported = this.systemSupported || !!this.natural?.supported;
     this.enabled = this.supported && this.settings.enabled;
     this.lastSaid = { text: '', at: 0 };
   }
 
-  /** All voices, best first. May be empty until the browser loads them. */
+  setupNatural() {
+    const want = this.settings.engine === 'natural' ? this.settings.natural : null;
+    if (this.natural?.id === want) return;
+    const ctx = this.natural?.ctx;
+    this.natural?.stop();
+    this.natural = want ? this.makeNatural(want) : null;
+    if (this.natural && ctx) this.natural.ctx = ctx; // keep an already-unlocked audio context
+    this.natural?.load();
+  }
+
+  /** True when lines are being played in the natural voice. */
+  get usingNatural() {
+    return !!this.natural?.loaded;
+  }
+
+  /** All system voices, best first. May be empty until the browser loads them. */
   voices(lang = globalThis.navigator?.language ?? 'en') {
-    if (!this.supported) return [];
+    if (!this.systemSupported) return [];
     return rankVoices(this.synth.getVoices?.() ?? [], lang);
   }
 
@@ -153,12 +184,17 @@ export class VoiceCoach {
 
   configure(patch) {
     this.settings = { ...this.settings, ...patch };
+    if ('engine' in patch || 'natural' in patch) {
+      this.setupNatural();
+      this.supported = this.systemSupported || !!this.natural?.supported;
+    }
     if ('enabled' in patch) this.setEnabled(patch.enabled);
   }
 
   /** iOS only allows speech after a user gesture: call this from a tap handler. */
   unlock() {
-    if (!this.supported || this.unlocked) return;
+    this.natural?.unlock();
+    if (!this.systemSupported || this.unlocked) return;
     this.unlocked = true;
     const u = new this.Utterance('');
     u.volume = 0;
@@ -171,9 +207,28 @@ export class VoiceCoach {
     const t = this.now();
     if (throttle && text === this.lastSaid.text && t - this.lastSaid.at < 4000) return;
     this.lastSaid = { text, at: t };
+
+    // Natural voice when every piece of the line is recorded and audio is unlocked.
+    // If it can't play (e.g. iPhone blocks the audio), say the line with the phone voice instead.
+    if (this.natural?.ctx && !this.natural.broken && this.natural.covers(text)) {
+      if (this.systemSupported && (this.synth.speaking || this.synth.pending)) this.synth.cancel();
+      const said = this.lastSaid;
+      Promise.resolve(this.natural.say(text, { rate: this.settings.rate }))
+        .catch(() => false)
+        .then((ok) => {
+          if (!ok && this.lastSaid === said) this.speakSystem(text);
+        });
+      return;
+    }
+    this.speakSystem(text);
+  }
+
+  speakSystem(text) {
+    if (!this.systemSupported) return;
+    this.natural?.cancelQueued();
     // Never let feedback pile up behind the action: drop anything still queued.
     if (this.synth.pending) this.synth.cancel();
-    const u = new this.Utterance(text);
+    const u = new this.Utterance(phoneText(text));
     const v = this.voice;
     if (v) {
       u.voice = v;
@@ -189,6 +244,9 @@ export class VoiceCoach {
   setEnabled(on) {
     this.enabled = !!on && this.supported;
     this.settings.enabled = !!on;
-    if (!this.enabled && this.supported) this.synth.cancel();
+    if (!this.enabled) {
+      this.natural?.stop();
+      if (this.systemSupported) this.synth.cancel();
+    }
   }
 }

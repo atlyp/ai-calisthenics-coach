@@ -1,5 +1,7 @@
 import { createPoseDetector } from './pose.js';
-import { drawPose, drawGuide } from './draw.js';
+import { drawPose, drawGuide, drawBar } from './draw.js';
+import { normalizeBar } from './features.js';
+import { pickBar } from './views/barpicker.js';
 import { VoiceCoach, VOICE_DEFAULTS } from './coach.js';
 import { Store, MemoryStorage } from './storage.js';
 import { Workout, formatRest } from './workout.js';
@@ -70,6 +72,7 @@ function loadSettings() {
   };
 }
 const settings = loadSettings();
+settings.bar = normalizeBar(settings.bar); // bar marked on the camera view, or null = estimate from the hands
 if (params.get('exercise')) settings.exercise = getExercise(params.get('exercise')).id;
 if (params.get('mode') in MODES) settings.mode = params.get('mode');
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -102,7 +105,7 @@ const state = {
   feedbackTimer: 0,
   scoreTimer: 0,
 };
-state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode });
+state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode, bar: settings.bar });
 state.ghost = store.getGhost(state.ex.id);
 
 // Exposed for debugging and the automated smoke test.
@@ -150,13 +153,14 @@ function selectExercise(id) {
   state.ex = ex;
   settings.exercise = ex.id;
   saveSettings();
-  state.tracker = new ExerciseTracker(ex, { mode: settings.mode });
+  state.tracker = new ExerciseTracker(ex, { mode: settings.mode, bar: settings.bar });
   state.workout.setExercise(ex.id);
   state.ghost = store.getGhost(ex.id);
   state.ghostRun = null;
   state.setReps = [];
   if (simMode && state.detector) state.detector = Object.assign(createSimDetector(simScript(ex)), { delegate: 'SIM' });
   $('exercise-name').textContent = ex.name;
+  $('bar-btn').hidden = ex.kind !== 'pullup';
   repLabelEl.textContent = ex.plural;
   depthEl.hidden = ex.kind !== 'reps';
   showReps(0, false);
@@ -518,7 +522,8 @@ function afterGuidedSet(r, wasStep) {
     const next = g.step;
     state.workout.state.rest = { until: g.rest.until, targetReps: next.reps, announced: false };
     const what = r.type === 'next-exercise' ? `Next: ${stepLabel(next)}.` : `Then set ${g.setIndex + 1} of ${next.sets}.`;
-    if (!r.regress) state.voice.say(`Rest ${sayRest(rest)}. ${what}`);
+    // Rounded to 5 s: sounds more natural and matches the natural voice's recordings.
+    if (!r.regress) state.voice.say(`Rest ${sayRest(Math.max(5, Math.round(rest / 5) * 5))}. ${what}`);
   }
   if (g.stepIndex !== wasStep) enterStep();
   renderGuide();
@@ -532,7 +537,10 @@ function finishGuided() {
     store.save();
   }
   const q = sum.quality !== null ? `, ${sum.quality} percent quality` : '';
-  speak({ say: `Workout complete! ${sum.sets} sets in ${sum.minutes} minutes${q}. Great work.`, show: 'Workout complete!', tone: 'good' });
+  // Comma-separated so every piece is one of the natural voice's recordings (see speech.js).
+  const sets = `${sum.sets} ${sum.sets === 1 ? 'set' : 'sets'}`;
+  const mins = `${sum.minutes} ${sum.minutes === 1 ? 'minute' : 'minutes'}`;
+  speak({ say: `Workout complete! ${sets}, ${mins}${q}. Great work.`, show: 'Workout complete!', tone: 'good' });
   $('guide-title').textContent = 'Workout complete';
   $('guide-step').textContent = g.title;
   $('guide-dose').textContent = `${sum.sets} sets · ${sum.minutes} min${sum.quality !== null ? ` · quality ${sum.quality}%` : ''}`;
@@ -564,7 +572,7 @@ $('guide-done').addEventListener('click', () => {
   if (g.tracked && state.tracker.inSet) {
     // Close the camera's open set: it's saved like any other.
     for (const ev of state.tracker.translate({ type: 'set-end' })) handleEvent(ev, performance.now());
-    state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode });
+    state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode, bar: settings.bar });
     return;
   }
   const wasStep = g.stepIndex;
@@ -691,7 +699,10 @@ function processFrame(now) {
     updateLiveHeat();
   }
   const f = tr.features;
-  if (state.ex.kind === 'pullup' && f.visible && f.onBar && tr.phase !== 'off') {
+  if (state.ex.kind === 'pullup' && settings.bar) {
+    // The bar you marked: always shown, green while your chin is over it.
+    drawBar(ctx, settings.bar, { color: f.visible && f.chinAboveBar ? 'rgba(62,230,168,0.95)' : 'rgba(255,255,255,0.7)' });
+  } else if (state.ex.kind === 'pullup' && f.visible && f.onBar && tr.phase !== 'off') {
     drawGuide(ctx, f.barY, { color: f.chinAboveBar ? 'rgba(62,230,168,0.9)' : 'rgba(255,255,255,0.55)' });
   }
   renderDepth();
@@ -748,7 +759,7 @@ async function run(startSource) {
   try {
     await ensureDetector();
     await startSource();
-    state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode });
+    state.tracker = new ExerciseTracker(state.ex, { mode: settings.mode, bar: settings.bar });
     showReps(0, false);
     state.running = true;
     keepAwake(true);
@@ -792,6 +803,29 @@ fileInput.addEventListener('change', () => {
   const file = fileInput.files?.[0];
   if (file) run(() => startFile(file));
   fileInput.value = '';
+});
+
+// ---- Set bar: mark where the pull-up bar is on the camera view -----------------------
+
+$('bar-btn').addEventListener('click', async () => {
+  state.voice.unlock();
+  if (!state.running) {
+    await run(simMode ? startSim : startCamera);
+    if (!state.running) return; // camera failed: the error is already shown
+  }
+  const f = state.tracker.features;
+  const guess = f.visible && f.barY !== undefined ? f.barY : 0.3;
+  const result = await pickBar(stage, {
+    frameSize: () => ({ w: simMode ? canvas.width : video.videoWidth, h: simMode ? canvas.height : video.videoHeight }),
+    mirrored: () => stage.classList.contains('mirrored'),
+    initial: settings.bar ?? { y0: guess, y1: guess },
+    hasManual: !!settings.bar,
+  });
+  if (result === null) return;
+  settings.bar = result === 'auto' ? null : result;
+  state.tracker.bar = settings.bar;
+  saveSettings();
+  showFeedback(settings.bar ? 'Bar saved. Your chin has to clear this line.' : 'Bar: finding it from your hands again.', 'info');
 });
 
 modeChip.addEventListener('click', () => {

@@ -21,7 +21,8 @@ Pose detection runs on-device with [MediaPipe Pose Landmarker](https://ai.google
 | 10 | **Rep quality + counting modes** | Every rep gets a 0–100% form score with the reason it lost points. *Strict*: bad reps don't count. *Count all*: they count but are flagged for review, and give less credit to the muscles the fault takes off (a shallow squat heats the glutes half as much). |
 | 11 | **Review** | Every set rep by rep: what went wrong, how to fix it, muscle credit lost, % engaged per muscle, 3D replay of any rep, and coach's notes (fix this first / switch to the easier version / ready for the harder one). |
 | 12 | **Programs** | 10 guided programs in Strict Calisthenics, Strict Bodybuilding, HYROX, Glutes & Legs and Beginner & Fat Loss. Set-by-set with rest timers; auto-switches to an easier version when form keeps breaking down. |
-| 13 | **Coach voice** | One voice picker for the app (most natural voices ranked first), speed, pitch, and a hype / calm / counts-only personality. |
+| 13 | **Coach voice** | A natural, human-sounding voice by default: every line the coach says is pre-recorded with the open-source [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) TTS model (voices *Heart* and *Michael*). The clips play instantly and work offline, and anything not recorded falls back to the phone's voice. The same picker also offers the phone's own voices, plus speed, pitch and a hype / calm / counts-only personality. |
+| 14 | **Set bar** | Drag a line onto the pull-up bar in the camera view, with an end handle on each side for a tilted phone. The chin-over-bar check then uses that line instead of estimating the bar from your hands. It's saved on the device, and "Use auto" goes back to estimating. |
 | 8 | **Polish** | Installable PWA that works offline after one visit, keeps the screen awake while training, has a first-run guide, data export/reset, and a demo mode. |
 
 ### Form checks
@@ -44,6 +45,15 @@ npm run smoke      # loads the real app in headless Chrome with a fake camera at
 ```
 
 Smoke-test options: `SMOKE_QUERY='?sim'` runs the virtual athlete, `SMOKE_WAIT='<js>'` waits for a condition, `SMOKE_EVAL='<js>'` prints a value, and `SMOKE_SCREENSHOT=out.png` saves a screenshot.
+
+**Natural voice clips:** `public/voices/` holds one index (`<voice>.json`) and one clip pack (`<voice>.<hash>.bin`) per voice. `scripts/voice-lines.js` lists every line the coach can say by running the app's own speech code. Lines are split into short pieces at commas and sentence ends (`public/src/speech.js`), and `scripts/build-voices.js` records each piece with Kokoro. After changing anything the coach says, rebuild:
+
+```bash
+npm i --no-save kokoro-js @breezystack/lamejs
+node scripts/build-voices.js            # both voices, ~45 min each on a laptop CPU; add --cache <dir> to reuse clips
+```
+
+`npm test` fails when a pack is missing a piece the coach can now say.
 
 **Deploy:** `public/` is a static site. `vercel deploy --prod` uses `vercel.json`. Browsers only allow camera access over HTTPS. For LAN testing, put a self-signed `certs/key.pem` + `certs/cert.pem` in place and `npm start` will serve HTTPS on your network.
 
