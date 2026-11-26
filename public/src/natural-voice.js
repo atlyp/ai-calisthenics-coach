@@ -7,42 +7,26 @@ import { segments } from './speech.js';
 
 export const NATURAL_VOICES = Object.freeze({
   af_heart: { label: 'Heart (natural, female)' },
-  // am_michael: { label: 'Michael (natural, male)' }, // re-enable once its pack is built
+  am_michael: { label: 'Michael (natural, male)' },
 });
 export const DEFAULT_NATURAL = 'af_heart';
 
 // Pre-decoded at load so the first reps play without any delay.
 const WARM = [...Array.from({ length: 30 }, (_, i) => String(i + 1)), 'no rep', "let's go", 'go', 'nice', 'good'];
 
-// iPhone/iPad can report Web Audio as running yet output nothing, so there the
-// clips play through an <audio> element, the way browser music plays.
-const isIOS = () => {
-  const nav = globalThis.navigator;
-  return !!nav && (/iPhone|iPad|iPod/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1));
-};
-
-/** A 50 ms silent WAV, played inside a tap to unlock the <audio> element. */
-function silentWav() {
-  const n = 1200, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, 'data'); v.setUint32(40, n * 2, true);
-  return new Blob([buf], { type: 'audio/wav' });
+function isSilent(buf) {
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]) > 0.01) return false;
+  return true;
 }
 
 export class NaturalVoice {
-  constructor({ id = DEFAULT_NATURAL, base = 'voices/', fetchImpl = globalThis.fetch?.bind(globalThis), AudioCtx = globalThis.AudioContext ?? globalThis.webkitAudioContext, AudioEl = globalThis.Audio, useElement = isIOS() } = {}) {
+  constructor({ id = DEFAULT_NATURAL, base = 'voices/', fetchImpl = globalThis.fetch?.bind(globalThis), AudioCtx = globalThis.AudioContext ?? globalThis.webkitAudioContext } = {}) {
     this.id = id;
     this.base = base;
     this.fetch = fetchImpl;
     this.AudioCtx = AudioCtx;
-    this.AudioEl = AudioEl;
-    this.useElement = !!(useElement && AudioEl && globalThis.URL?.createObjectURL);
-    this.supported = !!(fetchImpl && (AudioCtx || this.useElement));
-    this.audio = null; // the <audio> element (element mode)
-    this.urls = new Map(); // key -> blob URL (element mode)
+    this.supported = !!(fetchImpl && AudioCtx);
     this.index = null; // key -> [offset, length, ms]
     this.pack = null; // ArrayBuffer with every clip
     this.decoded = new Map(); // key -> Promise<AudioBuffer>
@@ -99,18 +83,6 @@ export class NaturalVoice {
   /** Must run inside a tap on iPhone, or audio stays blocked. */
   unlock() {
     if (!this.supported) return;
-    if (this.useElement) {
-      if (!this.audio) {
-        this.audio = new this.AudioEl();
-        this.audio.setAttribute?.('playsinline', '');
-        this.ctx = { state: 'running', element: true }; // marks audio as unlocked
-      }
-      if (!this.audio.src || this.audio.paused) {
-        this.audio.src = URL.createObjectURL(silentWav());
-        this.audio.play()?.catch?.(() => {});
-      }
-      return;
-    }
     if (!this.ctx) {
       this.ctx = new this.AudioCtx();
       if (this.loaded) this.warm();
@@ -125,7 +97,6 @@ export class NaturalVoice {
   }
 
   warm() {
-    if (this.useElement) return;
     for (const k of WARM) if (this.index[k]) this.decode(k).catch(() => {});
   }
 
@@ -140,7 +111,11 @@ export class NaturalVoice {
     if (!this.decoded.has(key)) {
       const [off, len] = this.index[key];
       // decodeAudioData detaches its input, so give it a copy of the slice.
-      const p = this.ctx.decodeAudioData(this.pack.slice(off, off + len));
+      const p = this.ctx.decodeAudioData(this.pack.slice(off, off + len)).then((buf) => {
+        // A broken pack can decode to pure silence: refuse it so the phone voice takes over.
+        if (isSilent(buf)) throw new Error('the recording is silent');
+        return buf;
+      });
       this.decoded.set(key, p);
       p.catch(() => this.decoded.delete(key));
     }
@@ -149,10 +124,6 @@ export class NaturalVoice {
 
   /** Stops anything still waiting to play (keeps the word being said now). */
   cancelQueued() {
-    if (this.useElement) {
-      this.token = {}; // the running line stops after its current piece
-      return;
-    }
     const now = this.ctx?.currentTime ?? 0;
     this.playing = this.playing.filter((p) => {
       if (p.start > now + 0.01) {
@@ -166,11 +137,6 @@ export class NaturalVoice {
   }
 
   stop() {
-    if (this.useElement) {
-      this.token = {};
-      this.audio?.pause();
-      return;
-    }
     for (const p of this.playing) {
       try {
         p.src.stop();
@@ -183,7 +149,6 @@ export class NaturalVoice {
   async say(text, { rate = 1 } = {}) {
     if (!this.ctx || !this.covers(text)) return false;
     const segs = segments(text);
-    if (this.useElement) return this.sayElement(segs, rate);
     this.cancelQueued();
     const token = (this.token = {});
     let buffers;
@@ -210,48 +175,5 @@ export class NaturalVoice {
       t = end + (i < segs.length - 1 ? s.pause / rate : 0);
     });
     return true;
-  }
-
-  url(key) {
-    if (!this.urls.has(key)) {
-      const [off, len] = this.index[key];
-      this.urls.set(key, URL.createObjectURL(new Blob([this.pack.slice(off, off + len)], { type: 'audio/mpeg' })));
-    }
-    return this.urls.get(key);
-  }
-
-  /** Element mode: plays the pieces one after another. Resolves once the first is audible (or failed). */
-  sayElement(segs, rate) {
-    const token = (this.token = {});
-    const a = this.audio;
-    return new Promise((resolve) => {
-      let first = true;
-      const run = async () => {
-        for (const [i, s] of segs.entries()) {
-          if (this.token !== token) break;
-          a.src = this.url(s.key);
-          a.playbackRate = rate;
-          try {
-            await a.play();
-          } catch (err) {
-            if (first) resolve(this.token === token ? this.fail(err) : true);
-            return;
-          }
-          if (first) {
-            first = false;
-            this.failures = 0;
-            this.lastError = null;
-            resolve(true);
-          }
-          await new Promise((r) => {
-            a.onended = a.onerror = r;
-            a.onpause = r;
-          });
-          if (i < segs.length - 1 && s.pause) await new Promise((r) => setTimeout(r, (s.pause / rate) * 1000));
-        }
-        if (first) resolve(true);
-      };
-      run();
-    });
   }
 }

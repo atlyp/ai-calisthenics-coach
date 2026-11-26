@@ -47,7 +47,8 @@ const lame = await load('@breezystack/lamejs');
 const Mp3Encoder = lame.Mp3Encoder ?? lame.default?.Mp3Encoder;
 
 const SR = 24000;
-const KBPS = 32;
+// lamejs outputs pure silence for 24 kHz below 40 kbps (checked by decoding in Chrome), so stay at 48.
+const KBPS = 48;
 
 /** Cut leading/trailing silence, keeping a little air, with short fades. */
 function trim(samples) {

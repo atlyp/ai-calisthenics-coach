@@ -37,7 +37,7 @@ export class MusclesSheet {
     );
     this.picked = el('p', { class: 'picked muted' }, 'Tap a muscle to see how much it worked.');
     const share = el('button', { class: 'primary' }, 'Share image');
-    share.addEventListener('click', () => this.share().catch((e) => console.error(e)));
+    share.addEventListener('click', () => this.share().catch((e) => e?.name !== 'AbortError' && console.error(e)));
 
     this.listBox = el('div');
     this.root.replaceChildren(

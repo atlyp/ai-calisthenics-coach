@@ -29,6 +29,9 @@ const types = {
   '.webm': 'video/webm',
 };
 
+// Same security headers as production (vercel.json), so CSP problems show up locally.
+const prodHeaders = Object.fromEntries((JSON.parse(fs.readFileSync(path.join(here, 'vercel.json'), 'utf8')).headers?.[0]?.headers ?? []).filter((h) => h.key !== 'Strict-Transport-Security').map((h) => [h.key, h.value]));
+
 function handler(req, res) {
   let pathname;
   try {
@@ -51,6 +54,7 @@ function handler(req, res) {
     res.writeHead(200, {
       'Content-Type': types[path.extname(file)] || 'application/octet-stream',
       'Cache-Control': 'no-store',
+      ...prodHeaders,
     });
     res.end(data);
   });

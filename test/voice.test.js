@@ -135,8 +135,8 @@ test('VoiceCoach can switch to phone voices and back', () => {
   assert.equal(v.natural, null);
   v.say('3');
   assert.deepEqual(s.spoken, ['3']);
-  v.configure({ engine: 'natural', natural: 'af_heart' });
-  assert.equal(v.natural.id, 'af_heart');
+  v.configure({ engine: 'natural', natural: 'am_michael' });
+  assert.equal(v.natural.id, 'am_michael');
   v.say('3');
   assert.deepEqual(v.natural.said, ['3']);
 });
@@ -155,7 +155,7 @@ test('NaturalVoice reports blocked audio instead of staying silent', async () =>
   const n = new NaturalVoice({ fetchImpl: () => {}, AudioCtx: class {} });
   n.index = { 3: [0, 1, 100] };
   n.pack = new ArrayBuffer(1);
-  n.ctx = { state: 'interrupted', currentTime: 0, resume: () => Promise.resolve(), decodeAudioData: () => Promise.resolve({ duration: 0.1 }) };
+  n.ctx = { state: 'interrupted', currentTime: 0, resume: () => Promise.resolve(), decodeAudioData: () => Promise.resolve({ duration: 0.1, getChannelData: () => new Float32Array(8).fill(0.5) }) };
   assert.equal(await n.say('3'), false);
   assert.match(n.lastError, /interrupted/);
   assert.equal(await n.say('3'), false);
@@ -166,4 +166,14 @@ test('phone voice says repetitions, not "representatives"', async () => {
   const { phoneText } = await import('../public/src/speech.js');
   assert.equal(phoneText('Set done. 8 reps. No rep.'), 'Set done. 8 repetitions. No repetition.');
   assert.equal(phoneText('Reps: 5'), 'Repetitions: 5');
+});
+
+test('NaturalVoice refuses a pack whose clips decode to silence', async () => {
+  const { NaturalVoice } = await import('../public/src/natural-voice.js');
+  const n = new NaturalVoice({ fetchImpl: () => {}, AudioCtx: class {} });
+  n.index = { 3: [0, 1, 100] };
+  n.pack = new ArrayBuffer(1);
+  n.ctx = { state: 'running', currentTime: 0, decodeAudioData: () => Promise.resolve({ duration: 0.1, getChannelData: () => new Float32Array(400) }) };
+  assert.equal(await n.say('3'), false);
+  assert.match(n.lastError, /silent/);
 });

@@ -103,14 +103,14 @@ export function renderSettings(root, { settings, voice, onChange }) {
           : n.lastError
             ? `Natural voice couldn't play here (${n.lastError}), so the phone voice was used. Check your volume.`
             : n.loaded
-              ? `Playing the natural voice (${n.useElement ? 'iPhone mode' : 'audio ' + (n.ctx?.state ?? 'off')}). Can't hear it? Turn the volume up.`
+              ? `Playing the natural voice (audio ${n.ctx?.state ?? 'off'}). Can't hear it? Turn the volume up.`
               : 'Natural voice failed to download, so the phone voice was used.';
       }, 1500);
     });
   });
   const testStatus = el('p', { class: 'small-left muted', role: 'status' });
 
-  const natTip = 'Natural voices are recorded with Kokoro, an open-source AI voice model. They download once (about 9 MB) and then work offline. Pitch only changes phone voices.' +
+  const natTip = 'Natural voices are recorded with Kokoro, an open-source AI voice model. They download once (about 14 MB) and then work offline. Pitch only changes phone voices.' +
     (isApple() ? ' On iPhone they follow the silent switch: flip it off to hear the coach.' : '');
   const tip = isApple()
     ? 'Prefer a phone voice? For a better one, on iPhone go to Settings → Accessibility → Spoken Content → Voices → English, download an "Enhanced" or "Premium" voice (e.g. Ava or Zoe), then reopen this app and pick it here.'

@@ -590,8 +590,8 @@ button.card.active, button.card.option.active { border-color: var(--accent); }
   --line: #2c2c30;
   --text: #fff;
   --muted: #8e8e93;
-  --accent: #2bff88;
-  --accent-ink: #00150a;
+  --accent: #e2c07c;
+  --accent-ink: #140e04;
   --bad: #ff453a;
   --warn: #ffb020;
   --display: "Helvetica Neue", "Arial Black", "Segoe UI Black", system-ui, -apple-system, sans-serif;
@@ -665,7 +665,7 @@ body { font-family: -apple-system, "SF Pro Text", "Helvetica Neue", "Segoe UI", 
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--accent-ink);
-  box-shadow: 0 6px 28px rgba(43, 255, 136, 0.28);
+  box-shadow: 0 6px 28px rgba(226, 192, 124, 0.28);
 }
 .controls .start.stop { background: #fff; border-color: #fff; color: #000; box-shadow: none; }
 
@@ -721,7 +721,7 @@ button.active { border-color: var(--accent); color: var(--accent); }
   padding: 22px 18px;
   border-radius: 22px;
   background:
-    radial-gradient(120% 140% at 100% 0%, rgba(43, 255, 136, 0.35), transparent 55%),
+    radial-gradient(120% 140% at 100% 0%, rgba(226, 192, 124, 0.35), transparent 55%),
     linear-gradient(160deg, #1b1b1e, #050505);
   border: 1px solid #242428;
 }
@@ -804,3 +804,31 @@ button.back { background: transparent; border: 0; color: var(--accent); padding:
   display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px;
 }
 .bar-picker-actions button { padding: 12px 6px; font-size: 15px; }
+/* ---- Gym Anywhere ---- */
+.tile-hot { color: var(--accent) !important; }
+.gym-cam { position: relative; border-radius: 20px; overflow: hidden; background: #000; aspect-ratio: 3 / 4; max-height: 52dvh; margin: 0 auto; }
+.gym-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shutter { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: 76px; height: 76px; border-radius: 50%; background: #fff; border: 6px solid rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 3px #fff; padding: 0; }
+.shutter:active { transform: translateX(-50%) scale(0.94); }
+.upload { flex: 1; text-align: center; }
+.upload input { display: none; }
+.gym-photo { width: 100%; max-height: 52dvh; object-fit: contain; border-radius: 18px; background: #000; display: block; }
+.gym-loading { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 60px 0; }
+.spinner { width: 54px; height: 54px; border-radius: 50%; border: 5px solid var(--surface-2); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-msg { font-family: var(--display); font-weight: 900; font-size: 20px; text-transform: uppercase; text-align: center; }
+.warn-card { border-color: rgba(255, 176, 32, 0.5); }
+.warn-text { color: var(--warn); }
+.eq-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.eq-chip { border-radius: 999px; padding: 10px 14px; font-size: 15px; background: var(--surface); color: var(--muted); text-decoration: line-through; }
+.eq-chip.on { background: rgba(226, 192, 124, 0.14); border-color: var(--accent); color: var(--text); text-decoration: none; }
+.eq-chip.unsafe:not(.on) { border-style: dashed; }
+.safety { font-weight: 700; color: var(--warn); margin: 12px 0 4px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.seg button { padding: 12px 4px; border-radius: 14px; }
+.big-btn { width: 100%; margin-top: 18px; min-height: 56px; border-radius: 999px; font-size: 18px; text-transform: uppercase; }
+.gym-ex { padding: 10px 0; border-top: 1px solid var(--line); }
+.gym-ex:first-of-type { border-top: 0; }
+.gym-ex .dose { display: block; color: var(--accent); font-weight: 700; margin-top: 2px; }
+.cam-tag { color: var(--accent); font-size: 12px; }
+button.mini { padding: 6px 12px; font-size: 13px; border-radius: 999px; flex: 0 0 auto !important; }

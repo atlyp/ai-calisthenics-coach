@@ -3,18 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0d10" />
+    <meta name="theme-color" content="#050505" />
     <meta name="description" content="A phone-camera personal trainer: counts your reps, scores every rep's form, coaches you out loud and maps the muscles you train, for pull-ups, push-ups, squats, glutes and 30+ exercises. Video never leaves your phone." />
     <meta property="og:title" content="AI Calisthenics Coach" />
     <meta property="og:description" content="Counts pull-ups, calls out bad reps, races your best rep and predicts your first muscle-up. All on-device." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Coach" />
+    <meta name="theme-color" content="#050505" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
     <title>AI Calisthenics Coach</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="game.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" />
+    <link rel="stylesheet" href="luxe.css" />
+    <script src="src/install-gate.js"></script>
     <script type="importmap">
       {
         "imports": {
@@ -25,8 +32,11 @@
     </script>
   </head>
   <body>
+    <div id="screens" class="screens"></div>
+    <nav id="tabbar" class="tabbar" aria-label="Main"></nav>
     <main id="app">
       <section id="stage" class="stage">
+        <button id="camera-back" class="camera-back" type="button" aria-label="Back">‹ Back</button>
         <video id="video" playsinline muted></video>
         <canvas id="overlay"></canvas>
         <div class="hud">
@@ -47,6 +57,16 @@
             <small id="guide-note"></small>
             <small id="guide-next" class="guide-next"></small>
             <div class="guide-actions"><button id="guide-done" class="primary" type="button">Done</button><button id="guide-skip" type="button">Skip</button></div>
+          </div>
+          <div id="cam-setup" class="cam-setup">
+            <div id="cam-setup-art" class="cam-setup-art"></div>
+            <small class="kicker">Camera coach</small>
+            <h2 id="cam-setup-name">Push-up</h2>
+            <ol>
+              <li><b>1</b><span>Lean your phone against something, about 2 m (6 ft) away</span></li>
+              <li><b>2</b><span>Step back until your whole body is in the picture</span></li>
+              <li><b>3</b><span>Tap <em>Start</em>. I count every rep out loud and check your form</span></li>
+            </ol>
           </div>
           <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
           <div id="rep-score" class="rep-score" hidden><b id="rep-score-q">100%</b><small id="rep-score-why"></small></div>
@@ -74,15 +94,17 @@
         </div>
         <div class="tiles">
           <button id="bar-btn" class="tile" title="Mark where the bar is on the camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20M7 5v6M17 5v6M12 14a2.5 2.5 0 1 0 0.01 0M12 17v4"/></svg><span>Set bar</span></button>
-          <button id="programs-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM4 12h10v7H4zM17 12h3v7h-3"/></svg><span>Programs</span></button>
-          <button id="review-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M17 16l2 2 4-4"/></svg><span>Review</span></button>
-          <button id="plan-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Plan</span></button>
-          <button id="muscles-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/></svg><span>Muscles</span></button>
+          <button id="gym-btn" class="tile extra tile-hot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg><span>Gym Anywhere</span></button>
+          <button id="programs-btn" class="tile extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM4 12h10v7H4zM17 12h3v7h-3"/></svg><span>Programs</span></button>
+          <button id="review-btn" class="tile extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M17 16l2 2 4-4"/></svg><span>Review</span></button>
+          <button id="plan-btn" class="tile extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></svg><span>Plan</span></button>
+          <button id="muscles-btn" class="tile extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/></svg><span>Muscles</span></button>
           <button id="replay-btn" class="tile" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4M10 9l5 3-5 3z"/></svg><span>Replay</span></button>
           <button id="settings-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4"/></svg><span>Settings</span></button>
-          <button id="mu-btn" class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-10 0zM12 13v4M8 20h8M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/></svg><span>Muscle-up</span></button>
-          <label class="tile file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12v12H4zM16 10l4-3v10l-4-3"/></svg><span>Video</span><input id="file" type="file" accept="video/*" /></label>
+          <button id="mu-btn" class="tile extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-10 0zM12 13v4M8 20h8M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/></svg><span>Muscle-up</span></button>
+          <label class="tile file extra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12v12H4zM16 10l4-3v10l-4-3"/></svg><span>Video</span><input id="file" type="file" accept="video/*" /></label>
           <button id="flip" class="tile" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h12l-3-3M20 16H8l3 3"/></svg><span>Flip</span></button>
+          <button id="more-btn" class="tile more" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>
         </div>
       </nav>
     </main>
@@ -93,6 +115,14 @@
         <button class="close" data-close aria-label="Close">✕</button>
       </header>
       <div id="exercise-body"></div>
+    </dialog>
+
+    <dialog id="gym" class="sheet">
+      <header>
+        <h2>Gym Anywhere</h2>
+        <button class="close" data-close aria-label="Close">✕</button>
+      </header>
+      <div id="gym-body"></div>
     </dialog>
 
     <dialog id="programs" class="sheet">
@@ -127,20 +157,20 @@
       <div>
         <div class="hero-banner">
           <span class="kicker">AI Coach</span>
-          <strong>Every rep counted.<br />Every rep judged.</strong>
-          <div class="trust"><span>On-device</span><span>Private</span><span>No account</span></div>
+          <strong>Train. Level up.<br />Unlock skills.</strong>
+          <div class="trust"><span>XP &amp; ranks</span><span>Skill trees</span><span>Camera coach</span></div>
         </div>
         <div class="card">
-          <strong>1 · Pick an exercise</strong>
-          <p>Pull-ups, push-ups, squats, lunges, glute bridges, RDLs, dips, curls, planks and more. Each one shows where to put the phone.</p>
+          <strong>1 · Do today's workout</strong>
+          <p>Home has a workout built for your level and equipment. Log each set with one tap; the rest timer runs itself.</p>
         </div>
         <div class="card">
-          <strong>2 · Tap Start and train</strong>
-          <p>Every rep gets a quality score. The coach counts out loud, calls out bad form, and tells you when to end the set. Choose Strict (bad reps don't count) or Count all (they count, flagged for review) in Settings.</p>
+          <strong>2 · Earn XP, keep the streak</strong>
+          <p>Sets, PRs, daily quests and the weekly boss earn XP. Rank up from Rookie to Legend. Miss a day? One free streak freeze a week.</p>
         </div>
         <div class="card">
-          <strong>3 · Follow the plan</strong>
-          <p>Review shows every rep and how to fix it. Rest timers, next-set targets, the muscle map and your muscle-up date all build from your sets.</p>
+          <strong>3 · Climb the skill trees</strong>
+          <p>From dead hangs to muscle-ups, push-ups to one-arm push-ups. Prop your phone up and the camera coach counts reps and checks your form.</p>
         </div>
         <p class="muted">Everything runs on your phone: no account, and video never leaves the device. Tip: add it to your home screen. After one visit it works offline.</p>
         <div class="pill-row">
@@ -194,5 +224,6 @@
     </dialog>
 
     <script type="module" src="src/app.js"></script>
+    <script type="module" src="src/views/shell.js"></script>
   </body>
 </html>

@@ -1,14 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0b0d10"/>
-  <rect x="64" y="104" width="384" height="22" rx="11" fill="#9aa4b2"/>
-  <g fill="none" stroke="#3ee6a8" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M176 115 L200 190 L226 236"/>
-    <path d="M336 115 L312 190 L286 236"/>
-    <path d="M226 236 L286 236 L276 336 L236 336 Z"/>
-    <path d="M236 336 L226 416"/>
-    <path d="M276 336 L286 416"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#2b2316"/><stop offset=".45" stop-color="#0f0d0a"/><stop offset="1" stop-color="#030303"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff3d1"/><stop offset=".4" stop-color="#e9c983"/><stop offset=".7" stop-color="#b58d47"/><stop offset="1" stop-color="#f3dca2"/>
+    </linearGradient>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="380" y1="260" x2="640" y2="820">
+      <stop offset="0" stop-color="#fff7e0"/><stop offset=".45" stop-color="#e6c682"/><stop offset="1" stop-color="#a47e3c"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28"/></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="512" cy="540" r="352" fill="none" stroke="#e2c07c" stroke-opacity=".1" stroke-width="16"/>
+  <circle cx="512" cy="540" r="352" fill="none" stroke="url(#ring)" stroke-width="16" stroke-linecap="round" stroke-dasharray="1660 2212" transform="rotate(-90 512 540)"/>
+  <circle cx="512" cy="470" r="200" fill="#e2c07c" opacity=".18" filter="url(#blur)"/>
+  <g fill="url(#g)" stroke="url(#g)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- legs (behind bar) -->
+    <path d="M492 650 L480 800" stroke-width="48" fill="none"/>
+    <path d="M532 650 L544 800" stroke-width="48" fill="none"/>
+    <!-- bar -->
+    <rect x="212" y="590" width="600" height="32" rx="16" stroke="none"/>
+    <!-- V torso: broad shoulders, narrow waist -->
+    <path d="M408 402 Q512 372 616 402 Q600 470 556 560 L548 660 Q512 672 476 660 L468 560 Q424 470 408 402 Z" stroke-width="14"/>
+    <!-- arms locked out wide on the bar -->
+    <path d="M404 420 L322 598" stroke-width="42" fill="none"/>
+    <path d="M620 420 L702 598" stroke-width="42" fill="none"/>
+    <circle cx="404" cy="420" r="35" stroke="none"/>
+    <circle cx="620" cy="420" r="35" stroke="none"/>
+    <path d="M486 330 L486 384 L538 384 L538 330 Z" stroke="none"/>
+    <circle cx="512" cy="300" r="54" stroke="none"/>
   </g>
-  <circle cx="256" cy="176" r="34" fill="#f2f4f7"/>
-  <circle cx="200" cy="190" r="14" fill="#f2f4f7"/>
-  <circle cx="312" cy="190" r="14" fill="#f2f4f7"/>
+  <rect x="212" y="590" width="600" height="10" rx="5" fill="#fff8e6" opacity=".6"/>
+  <path d="M790 190 l15 38 38 15 -38 15 -15 38 -15 -38 -38 -15 38 -15z" fill="#fff3d1"/>
 </svg>

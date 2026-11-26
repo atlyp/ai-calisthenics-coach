@@ -17,10 +17,13 @@ import { mountAnatomy } from './views/anatomy.js';
 import { liveHeat, MUSCLES } from './muscles.js';
 import { getExercise } from './exercises.js';
 import { ExerciseTracker, MODES } from './tracker.js';
+import { exerciseArt } from './game/art.js';
+import { LIBRARY } from './game/library.js';
 import { RepRecorder, frameAt, unpackImage, alignGhost, isBetterGhost } from './recorder.js';
 import { GuidedSession } from './runner.js';
 import { stepLabel, stepDose, PROGRAMS_BY_ID } from './programs.js';
 import { renderPrograms } from './views/programs.js';
+import { GymAnywhere } from './views/gym.js';
 import { isoDate } from './storage.js';
 import { sayRest } from './workout.js';
 
@@ -138,6 +141,7 @@ function setStatus(text) {
 function fail(err) {
   console.error(err);
   window.__coach.error = String(err?.message ?? err);
+  $('app').classList.remove('fresh');
   setStatus(err?.userMessage ?? `Something went wrong: ${err?.message ?? err}`);
 }
 
@@ -169,6 +173,15 @@ function selectExercise(id) {
   $('replay-btn').disabled = !state.ghost && !state.recorder.last;
   updateLiveHeat();
   if (!state.running) setStatus(`${ex.name}: ${ex.setup}`);
+  $('cam-setup-name').textContent = ex.name;
+  $('cam-setup-art').innerHTML = exerciseArt(LIBRARY.find((x) => x.camera === ex.id)?.id ?? ex.id) || '';
+  syncIdle();
+}
+
+// Before the first rep: show a simple 3-step setup card and hide the live gauges.
+function syncIdle() {
+  $('app').classList.toggle('running', state.running);
+  $('app').classList.toggle('fresh', !state.running && !state.setReps.length && !state.workout.todaySets().length);
 }
 
 function setMode(mode) {
@@ -176,7 +189,7 @@ function setMode(mode) {
   saveSettings();
   state.tracker.mode = settings.mode;
   state.workout.mode = settings.mode;
-  modeChip.textContent = MODES[settings.mode].label;
+  modeChip.textContent = settings.mode === 'strict' ? 'Strict form ⇄' : 'Counting every rep ⇄';
   modeChip.classList.toggle('all', settings.mode === 'all');
 }
 
@@ -218,8 +231,12 @@ async function startCamera() {
     const err = new Error(e.message);
     err.userMessage =
       e.name === 'NotAllowedError'
-        ? 'Camera permission was denied. Allow camera access in your browser settings and try again.'
-        : `Couldn't open the camera (${e.name}).`;
+        ? 'Camera access is off. iPhone: Settings → Safari → Camera → Allow. Android: tap the lock icon by the address bar → Camera → Allow. Then tap Start.'
+        : e.name === 'NotFoundError' || e.name === 'OverconstrainedError'
+          ? 'No camera found on this device.'
+          : e.name === 'NotReadableError'
+            ? 'Another app is using the camera. Close it and tap Start again.'
+            : `Couldn't open the camera (${e.name}).`;
     throw err;
   }
   video.srcObject = state.stream;
@@ -321,7 +338,8 @@ function renderQuality() {
     ...state.setReps.slice(-12).map((r) => {
       const i = document.createElement('i');
       i.className = `${qClass(r.quality)}${r.counted ? '' : ' rejected'}`;
-      i.textContent = `${r.flagged ? '⚑' : ''}${r.quality}`;
+      i.textContent = `${r.quality}%`;
+      if (r.flagged) i.classList.add('flag');
       return i;
     }),
   );
@@ -374,11 +392,11 @@ function setSummary() {
   const flagged = reps.filter((r) => r.flagged).length;
   const eng = Object.entries(setEngagementLive() ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const rejected = reps.length - counted.length;
-  const unit = state.ex.kind === 'hold' ? 'seconds' : 'reps';
+  const unit = (n) => (state.ex.kind === 'hold' ? (n === 1 ? 'second' : 'seconds') : n === 1 ? 'rep' : 'reps');
   return [
     `Form score ${q}%`,
-    flagged ? `${flagged} ${unit} counted with a form issue` : null,
-    rejected ? `${rejected} ${unit} didn't count` : null,
+    flagged ? `${flagged} ${unit(flagged)} counted with a form issue` : null,
+    rejected ? `${rejected} ${unit(rejected)} didn't count` : null,
     eng.length ? `Worked: ${eng.map(([m, v]) => `${MUSCLES[m]?.label ?? m} ${Math.round(v * 100)}%`).join(', ')}` : null,
   ]
     .filter(Boolean)
@@ -462,6 +480,8 @@ function handleEvent(ev, now) {
       showScore(ev.rep);
       break;
     case 'set-end':
+      // Game layer (XP, PRs, quests, skills) hears about every finished camera set.
+      if (ev.reps > 0 && !simMode) window.dispatchEvent(new CustomEvent('coach:set', { detail: { ex: state.ex.id, value: ev.reps } }));
       renderSets();
       restSummaryEl.textContent = setSummary();
       if (state.guided && ev.reps + (ev.noReps ?? 0) > 0) guidedSetDone(ev);
@@ -532,6 +552,7 @@ function afterGuidedSet(r, wasStep) {
 function finishGuided() {
   const g = state.guided;
   const sum = g.summary();
+  state.workout.state.rest = null;
   if (g.source?.program && !simMode) {
     store.data.programHistory = [...(store.data.programHistory ?? []), { program: g.source.program, day: g.source.day, date: isoDate() }];
     store.save();
@@ -604,10 +625,28 @@ $('programs-btn').addEventListener('click', () => {
   $('programs').showModal();
 });
 
+const gymDialog = $('gym');
+const gym = new GymAnywhere($('gym-body'), {
+  beforeCamera: () => state.running && stop(), // one camera at a time on phones
+  onStart: (steps, title) => {
+    gymDialog.close();
+    startGuided(new GuidedSession({ title, steps }));
+    if (!state.running) setStatus('Tap Start to turn on the camera, then follow the workout.');
+  },
+});
+$('gym-btn').addEventListener('click', () => {
+  gymDialog.showModal();
+  gym.open();
+});
+gymDialog.addEventListener('close', () => gym.close());
+
 window.__coach.startProgram = (id, day = 0) => {
   const program = PROGRAMS_BY_ID[id];
   startGuided(new GuidedSession({ title: program.name, steps: program.days[day].steps, source: { program: id, day } }));
 };
+window.__coach.selectExercise = (id) => selectExercise(id);
+window.__coach.stop = () => state.running && stop();
+window.__coach.openGym = () => { gymDialog.showModal(); gym.open(); };
 window.__coach.startGuided = (steps, title = 'Workout') => startGuided(new GuidedSession({ title, steps }));
 Object.defineProperty(window.__coach, 'guided', { get: () => state.guided });
 
@@ -767,6 +806,7 @@ async function run(startSource) {
     startBtn.classList.add('stop');
     flipBtn.disabled = !state.stream;
     requestAnimationFrame(loop);
+    syncIdle();
   } catch (err) {
     fail(err);
   } finally {
@@ -783,7 +823,8 @@ function stop() {
   startBtn.classList.remove('stop');
   flipBtn.disabled = true;
   fpsEl.textContent = '';
-  setStatus('Stopped.');
+  setStatus('Paused. Tap Start to go again.');
+  syncIdle();
 }
 
 // ---- Controls -------------------------------------------------------------------
@@ -826,6 +867,12 @@ $('bar-btn').addEventListener('click', async () => {
   state.tracker.bar = settings.bar;
   saveSettings();
   showFeedback(settings.bar ? 'Bar saved. Your chin has to clear this line.' : 'Bar: finding it from your hands again.', 'info');
+});
+
+$('more-btn').addEventListener('click', (e) => {
+  const t = e.currentTarget.parentElement;
+  t.classList.toggle('open');
+  e.currentTarget.querySelector('span').textContent = t.classList.contains('open') ? 'Less' : 'More';
 });
 
 modeChip.addEventListener('click', () => {
@@ -957,10 +1004,8 @@ replayDialog.addEventListener('close', () => {
 
 // ---- First run & offline -----------------------------------------------------------
 
-if (!simMode && !localStorage.getItem('welcomed')) {
-  localStorage.setItem('welcomed', '1');
-  $('welcome').showModal();
-}
+// First run is handled by the app tour (views/tour.js); the old welcome sheet stays for the camera's ? button.
+localStorage.setItem('welcomed', '1');
 
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !isLocal) {
@@ -969,4 +1014,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !isLocal) 
 
 setMode(settings.mode);
 selectExercise(state.ex.id);
-if (simMode) setStatus(`Demo mode: tap Start to watch a virtual athlete do ${state.ex.plural}.`);
+if (simMode) setStatus(`Demo mode: tap Start to watch a virtual athlete do ${state.ex.plural}. Demo reps don’t count toward your stats.`);
